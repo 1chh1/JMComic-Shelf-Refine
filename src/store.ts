@@ -3,6 +3,8 @@ import {
   ComicLayout,
   CurrentTabName,
   ExportProgressData,
+  FavoriteGridColumns,
+  FavoriteListScale,
   GridSize,
   NovelReaderTarget,
   ProgressData,
@@ -18,6 +20,9 @@ const LOCAL_LIBRARY_SOURCE_KEY = 'local:librarySource'
 /// 漫画列表布局与封面悬停预览也是视图偏好，同样不写进 config.json
 const COMIC_LAYOUT_KEY = 'view:comicLayout'
 const GRID_SIZE_KEY = 'view:gridSize'
+const FAVORITE_GRID_COLUMNS_KEY = 'view:favoriteGridColumns'
+const FAVORITE_LIST_SCALE_KEY = 'view:favoriteListScale'
+export const DESKTOP_DARK_MODE_KEY = 'view:desktopDarkMode'
 const COVER_PREVIEW_KEY = 'view:coverPreview'
 /// 封面悬停预览的放大倍数范围（2 倍 ~ 3 倍）
 export const COVER_PREVIEW_SCALE_MIN = 2
@@ -66,6 +71,9 @@ export const useStore = defineStore('store', () => {
   const localLibrarySource = ref<LocalLibrarySource>('DownloadDir')
   const comicLayout = ref<ComicLayout>('list')
   const gridSize = ref<GridSize>('small')
+  const favoriteGridColumns = ref<FavoriteGridColumns>('auto')
+  const favoriteListScale = ref<FavoriteListScale>(1)
+  const darkMode = ref(false)
   /// 网格列宽和主窗口尺寸都跟着它
   const gridItemWidth = computed(() => GRID_ITEM_WIDTHS[gridSize.value])
   const coverPreview = ref<boolean>(true)
@@ -203,6 +211,25 @@ export const useStore = defineStore('store', () => {
     writePreference(COVER_PREVIEW_KEY, enabled ? '1' : '0')
   }
 
+  function setFavoriteGridColumns(columns: FavoriteGridColumns) {
+    favoriteGridColumns.value = columns
+    writePreference(FAVORITE_GRID_COLUMNS_KEY, String(columns))
+  }
+
+  function setFavoriteListScale(scale: FavoriteListScale) {
+    favoriteListScale.value = scale
+    writePreference(FAVORITE_LIST_SCALE_KEY, String(scale))
+  }
+
+  function setDarkMode(enabled: boolean) {
+    darkMode.value = enabled
+    writePreference(DESKTOP_DARK_MODE_KEY, enabled ? '1' : '0')
+  }
+
+  function loadDarkMode() {
+    darkMode.value = readPreference(DESKTOP_DARK_MODE_KEY) === '1'
+  }
+
   function setCoverPreviewScale(scale: number) {
     const clamped = Math.min(COVER_PREVIEW_SCALE_MAX, Math.max(COVER_PREVIEW_SCALE_MIN, scale))
     coverPreviewScale.value = clamped
@@ -210,6 +237,15 @@ export const useStore = defineStore('store', () => {
   }
 
   function loadViewPreferences() {
+    loadDarkMode()
+    const favoriteColumns = readPreference(FAVORITE_GRID_COLUMNS_KEY)
+    if (favoriteColumns === '8' || favoriteColumns === '5') {
+      favoriteGridColumns.value = favoriteColumns === '8' ? 8 : 5
+    }
+    const favoriteScale = readPreference(FAVORITE_LIST_SCALE_KEY)
+    if (favoriteScale === '1.5' || favoriteScale === '2') {
+      favoriteListScale.value = favoriteScale === '1.5' ? 1.5 : 2
+    }
     const layout = readPreference(COMIC_LAYOUT_KEY)
     if (layout === 'list' || layout === 'grid') {
       comicLayout.value = layout
@@ -266,6 +302,13 @@ export const useStore = defineStore('store', () => {
     gridSize,
     gridItemWidth,
     setGridSize,
+    favoriteGridColumns,
+    setFavoriteGridColumns,
+    favoriteListScale,
+    setFavoriteListScale,
+    darkMode,
+    setDarkMode,
+    loadDarkMode,
     coverPreview,
     setCoverPreview,
     coverPreviewScale,

@@ -30,10 +30,11 @@ import AuthorLinks from '../components/AuthorLinks.vue'
 import { localCoverUrl } from '../reader/protocol.ts'
 import { useStore } from '../store.ts'
 import DownloadAllFavoriteButton from '../components/DownloadAllFavoriteButton.vue'
-import { PhArrowClockwise, PhCaretDown, PhCheckCircle, PhCircle, PhDownloadSimple, PhFileZip, PhMagnifyingGlass, PhTag } from '@phosphor-icons/vue'
+import { PhArrowClockwise, PhCaretDown, PhCheck, PhCheckCircle, PhCircle, PhDownloadSimple, PhFileZip, PhMagnifyingGlass, PhTag } from '@phosphor-icons/vue'
 import { useI18n } from '../i18n.ts'
 import { tagExpandLabel, useTagCloudPaging } from '../tagCloudPaging.ts'
 import { hideRareTags, RARE_TAG_MIN_COUNT } from '../hideRareTags.ts'
+import { openClassificationEditor } from '../localClassification.ts'
 
 const store = useStore()
 const { t } = useI18n()
@@ -49,8 +50,10 @@ const sortSelected = ref<FavoriteSort>('FavoriteTime')
 const pageSelected = ref<number>(1)
 const folderIdSelected = ref<number>(0)
 const listRef = ref<HTMLElement>()
-/// 网格列数跟着窗口宽度走
-const gridStyle = useGridColumns(listRef, () => store.gridItemWidth)
+const automaticGridStyle = useGridColumns(listRef, () => store.gridItemWidth)
+const gridStyle = computed(() => store.favoriteGridColumns === 'auto'
+  ? automaticGridStyle.value
+  : { gridTemplateColumns: `repeat(${store.favoriteGridColumns}, minmax(0, 1fr))` })
 
 // 多选：选中集合与分页无关，跨页保留
 const selectedIds = ref<Set<number>>(new Set())
@@ -73,6 +76,10 @@ const busy = ref<boolean>(false)
 
 /// 展示层每页 40 条（卡片模式）
 const PAGE_SIZE = 40
+const filteredCardPage = ref(1)
+const cardSelection = ref(new Set<number>())
+const bulkRemoving = ref(false)
+const bulkProgress = ref({ done: 0, total: 0 })
 /// 服务端 get_favorite_folder 每页固定约 20 条，所以一页 40 条要并发取两个服务端页
 const SERVER_PAGES_PER_PAGE = 2
 
@@ -245,6 +252,29 @@ const displayedComics = computed<ComicInFavorite[]>(() => {
   }))
 })
 
+const filteredCardPageCount = computed(() => Math.max(1, Math.ceil(displayedComics.value.length / PAGE_SIZE)))
+const visibleCardComics = computed(() => {
+  const offset = filteredIndexComics.value === undefined ? 0 : (filteredCardPage.value - 1) * PAGE_SIZE
+  return displayedComics.value.slice(offset, offset + PAGE_SIZE)
+})
+
+watch([() => store.userProfile?.uid, folderIdSelected, sortSelected, listMode, keyword, appliedTags], () => {
+  filteredCardPage.value = 1
+  cardSelection.value.clear()
+}, { flush: 'sync' })
+
+watch([pageSelected, filteredCardPage], () => cardSelection.value.clear(), { flush: 'sync' })
+watch(filteredCardPageCount, (count) => {
+  if (filteredCardPage.value > count) filteredCardPage.value = count
+})
+
+watch(visibleCardComics, (comics) => {
+  const visible = new Set(comics.map((comic) => comic.id))
+  for (const id of cardSelection.value) {
+    if (!visible.has(id)) cardSelection.value.delete(id)
+  }
+})
+
 /// 长列表模式按同一批命中的 id 过滤（只过滤已经加载出来的那部分）
 const listModeComics = computed(() => {
   const hits = filteredIndexComics.value
@@ -276,10 +306,16 @@ const folderOptions = computed<SelectProps['options']>(() => [
   })),
 ])
 
+const loading = ref<boolean>(false)
+let favoriteRequest = 0
+
 watch(
   () => store.userProfile,
   async () => {
-    if (store.userProfile === undefined) {
+    const accountUid = store.userProfile?.uid
+    if (accountUid === undefined) {
+      favoriteRequest += 1
+      loading.value = false
       store.getFavoriteResult = undefined
       selectedIds.value.clear()
       resetListPaging()
@@ -287,6 +323,7 @@ watch(
       return
     }
     await getFavourite(0, 1, 'FavoriteTime')
+    if (store.userProfile?.uid !== accountUid) return
     // 换账号就是另一份索引文件，缓存、关键词和标签都要重来
     clearIndexSearch()
     await loadFavoritesIndex()
@@ -297,12 +334,12 @@ watch(
   { immediate: true },
 )
 
-const loading = ref<boolean>(false)
-
 async function getFavourite(folderId: number, page: number, sort: FavoriteSort) {
-  if (store.userProfile === undefined) {
+  const accountUid = store.userProfile?.uid
+  if (accountUid === undefined) {
     return
   }
+  const issued = ++favoriteRequest
   folderIdSelected.value = folderId
   sortSelected.value = sort
   pageSelected.value = page
@@ -315,8 +352,10 @@ async function getFavourite(folderId: number, page: number, sort: FavoriteSort) 
     Array.from({ length: SERVER_PAGES_PER_PAGE }, (_, index) =>
       commands.getFavoriteFolder(folderId, firstServerPage + index, sort),
     ),
-  )
-  loading.value = false
+  ).finally(() => {
+    if (issued === favoriteRequest) loading.value = false
+  })
+  if (issued !== favoriteRequest || store.userProfile?.uid !== accountUid) return
   const pages: GetFavoriteResult[] = []
   for (const result of results) {
     if (result.status === 'error') {
@@ -351,6 +390,12 @@ async function changePage(page: number) {
   scrollListToTop(listRef.value)
 }
 
+async function changeFilteredCardPage(page: number) {
+  filteredCardPage.value = page
+  await nextTick()
+  scrollListToTop(listRef.value)
+}
+
 /// 换收藏夹/排序：索引缓存、关键词和标签一起作废，再读一次新收藏夹的
 async function changeFilter(folderId: number, sort: FavoriteSort) {
   await getFavourite(folderId, 1, sort)
@@ -365,16 +410,97 @@ async function changeFilter(folderId: number, sort: FavoriteSort) {
 
 /// 收藏状态变化后刷新：保持当前收藏夹、排序与页码，别把用户踢回第一页
 async function refreshFavourite() {
+  const accountUid = store.userProfile?.uid
   await getFavourite(folderIdSelected.value, pageSelected.value, sortSelected.value)
+  if (store.userProfile?.uid !== accountUid) return
 
   // 本页最后一条被取消收藏时页码会越界，退回最后一页
   if (favoritePageCount.value > 0 && pageSelected.value > favoritePageCount.value) {
     await getFavourite(folderIdSelected.value, favoritePageCount.value, sortSelected.value)
   }
+  if (store.userProfile?.uid !== accountUid) return
 
   // 在本应用里取消收藏会立刻从索引移除，缓存跟着读一次本地文件
   if (favoritesIndex.value !== null) {
     await loadFavoritesIndex()
+  }
+}
+
+function toggleCardSelection(id: number) {
+  if (bulkRemoving.value) return
+  if (!cardSelection.value.delete(id)) cardSelection.value.add(id)
+}
+
+function confirmBulkRemove() {
+  const accountUid = store.userProfile?.uid
+  const ids = [...cardSelection.value]
+  if (accountUid === undefined || ids.length === 0 || loading.value || bulkRemoving.value) return
+  dialog.warning({
+    title: t('favorite.bulkRemove.title'),
+    content: t('favorite.bulkRemove.confirm', { count: ids.length }),
+    positiveText: t('favorite.bulkRemove.action', { count: ids.length }),
+    negativeText: t('common.cancel'),
+    onPositiveClick: () => {
+      if (store.userProfile?.uid === accountUid && ids.every((id) => cardSelection.value.has(id))) {
+        void removeSelectedFavorites(ids, accountUid)
+      }
+    },
+  })
+}
+
+async function removeSelectedFavorites(ids: number[], accountUid: string) {
+  if (bulkRemoving.value) return
+  bulkRemoving.value = true
+  bulkProgress.value = { done: 0, total: ids.length }
+  const removedIds = new Set<number>()
+  try {
+    for (const id of ids) {
+      if (store.userProfile?.uid !== accountUid) return
+      try {
+        const result = await commands.toggleFavorite(id, false, accountUid)
+        if (result.status === 'ok' && !result.data) {
+          removedIds.add(id)
+          if (store.userProfile?.uid === accountUid) cardSelection.value.delete(id)
+        } else if (result.status === 'error') {
+          console.error(result.error)
+        }
+      } catch (error) {
+        console.error(error)
+      }
+      bulkProgress.value.done += 1
+    }
+    if (store.userProfile?.uid !== accountUid) return
+    const removed = removedIds.size
+    if (removed > 0) {
+      // 即使整批之后的网络刷新失败，已确认取消收藏的漫画也先从当前视图移除。
+      const favorites = store.getFavoriteResult
+      if (favorites !== undefined) {
+        store.getFavoriteResult = {
+          ...favorites,
+          total: Math.max(0, favorites.total - removed),
+          list: favorites.list.filter((comic) => !removedIds.has(comic.id)),
+        }
+      }
+      const index = favoritesIndex.value
+      if (index !== null) {
+        const comics = index.comics.filter((comic) => !removedIds.has(comic.id))
+        favoritesIndex.value = { ...index, comics, total: comics.length }
+      }
+      try {
+        await refreshFavourite()
+      } catch (error) {
+        console.error(error)
+        message.warning(t('favorite.bulkRemove.refreshFailed'))
+      }
+    }
+    if (store.userProfile?.uid !== accountUid) return
+    if (removed === ids.length) {
+      message.success(t('favorite.bulkRemove.done', { count: removed }))
+    } else {
+      message.warning(t('favorite.bulkRemove.partial', { done: removed, failed: ids.length - removed }))
+    }
+  } finally {
+    bulkRemoving.value = false
   }
 }
 
@@ -962,6 +1088,7 @@ async function exportCbz() {
         class="w-28 shrink-0"
         :options="folderOptions"
         :show-checkmark="false"
+        :disabled="bulkRemoving"
         size="small"
         @update-value="changeFilter($event, sortSelected)" />
       <n-select
@@ -969,6 +1096,7 @@ async function exportCbz() {
         class="w-24 shrink-0"
         :options="sortOptions"
         :show-checkmark="false"
+        :disabled="bulkRemoving"
         size="small"
         @update-value="changeFilter(folderIdSelected, $event)" />
       <n-input
@@ -976,6 +1104,7 @@ async function exportCbz() {
         class="flex-1 min-w-30"
         size="small"
         clearable
+        :disabled="bulkRemoving"
         :loading="indexBuilding"
         :placeholder="indexBuilding ? t('favorite.index.building') : t('favorite.index.searchPlaceholder')"
         @focus="onSearchFocus">
@@ -992,6 +1121,7 @@ async function exportCbz() {
         secondary
         :title="t('favorite.syncFavorite')"
         :loading="syncing"
+        :disabled="bulkRemoving"
         @click="syncFavoriteFolder">
         <template #icon>
           <n-icon size="18">
@@ -1003,6 +1133,7 @@ async function exportCbz() {
         class="shrink-0"
         size="small"
         :loading="loadingAll"
+        :disabled="bulkRemoving"
         @click="toggleListMode">
         {{ listMode ? t('favorite.backToCards') : t('favorite.listAll') }}
       </n-button>
@@ -1140,11 +1271,12 @@ async function exportCbz() {
       <div
         ref="listRef"
         v-if="!loading && store.getFavoriteResult !== undefined"
+        :inert="bulkRemoving"
         class="overflow-auto box-border px-2"
         :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'grid gap-2 content-start'"
         :style="store.comicLayout === 'grid' ? gridStyle : undefined">
         <ComicCard
-          v-for="comicInFavorite in displayedComics"
+          v-for="comicInFavorite in visibleCardComics"
           :key="comicInFavorite.id"
           :layout="store.comicLayout"
           :comic-id="comicInFavorite.id"
@@ -1155,11 +1287,22 @@ async function exportCbz() {
           :comic-downloaded="comicInFavorite.isDownloaded"
           :comic-download-dir="comicInFavorite.comicDownloadDir"
           :is-favorite="true"
-          @favorite-changed="refreshFavourite()" />
+          @favorite-changed="refreshFavourite()">
+          <template #cover-overlay>
+            <button
+              type="button"
+              role="checkbox"
+              class="favorite-card-select absolute z-5 top-1 right-1 flex items-center justify-center h-5 w-5 rounded border border-solid cursor-pointer transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              :aria-label="t('favorite.bulkRemove.select', { name: comicInFavorite.name })"
+              :aria-checked="cardSelection.has(comicInFavorite.id)"
+              @click.stop="toggleCardSelection(comicInFavorite.id)">
+              <PhCheck v-if="cardSelection.has(comicInFavorite.id)" :size="14" weight="bold" />
+            </button>
+          </template>
+        </ComicCard>
       </div>
 
-      <div class="flex items-center justify-center gap-3 box-border p-2 pt-0 mt-auto">
-        <!-- 搜索时列表换成索引结果：条数跟着结果走，分页先收起来 -->
+      <div class="flex flex-wrap items-center justify-center gap-3 box-border p-2 pt-0 mt-auto shrink-0">
         <span class="text-xs text-gray-500">
           {{
             filteredIndexComics === undefined
@@ -1171,26 +1314,46 @@ async function exportCbz() {
           v-if="filteredIndexComics === undefined"
           :page-count="favoritePageCount"
           :page="pageSelected"
+          :disabled="bulkRemoving"
           @update:page="changePage($event)" />
+        <n-pagination
+          v-else-if="filteredCardPageCount > 1"
+          :page-count="filteredCardPageCount"
+          :page="filteredCardPage"
+          :disabled="bulkRemoving"
+          @update:page="changeFilteredCardPage" />
+        <n-button
+          v-if="cardSelection.size > 0 || bulkRemoving"
+          class="ml-auto"
+          size="small"
+          type="error"
+          :loading="bulkRemoving"
+          :disabled="loading && !bulkRemoving"
+          @click="confirmBulkRemove">
+          {{ bulkRemoving ? t('favorite.bulkRemove.progress', bulkProgress) : t('favorite.bulkRemove.action', { count: cardSelection.size }) }}
+        </n-button>
       </div>
     </template>
 
-    <div v-else class="flex flex-col overflow-auto box-border px-2 pb-2">
+    <div
+      v-else
+      class="flex flex-col overflow-auto box-border px-2 pb-2"
+      :style="{ '--favorite-list-scale': store.favoriteListScale }">
       <div class="text-xs text-gray-500 px-1 pb-1">
         {{ t('favorite.allCount', { count: listModeCount }) }}
       </div>
       <div
         v-for="comic in listModeComics"
         :key="comic.id"
-        class="flex items-center gap-2 px-1 py-1 rounded cursor-pointer select-none transition-colors hover:bg-gray-1"
+        class="favorite-list-row flex items-center rounded cursor-pointer select-none transition-colors hover:bg-gray-1"
         :class="selectedIds.has(comic.id) ? 'bg-blue-1' : ''"
         @click="toggleSelect(comic.id)">
-        <n-icon size="20" :color="selectedIds.has(comic.id) ? '#2080f0' : '#c8c8c8'">
+        <n-icon :size="20 * store.favoriteListScale" :color="selectedIds.has(comic.id) ? '#2080f0' : '#c8c8c8'">
           <PhCheckCircle v-if="selectedIds.has(comic.id)" />
           <PhCircle v-else />
         </n-icon>
         <img
-          class="w-8 h-11 object-cover rounded shrink-0"
+          class="favorite-list-cover object-cover rounded shrink-0"
           loading="lazy"
           :src="localCoverUrl(comic.id, comic.comicDownloadDir)"
           alt=""
@@ -1199,7 +1362,7 @@ async function exportCbz() {
         <div class="flex flex-col overflow-hidden">
           <span class="line-clamp-1">{{ comic.name }}</span>
           <author-links
-            class="text-xs text-gray-500 line-clamp-1"
+            class="favorite-list-author text-gray-500 line-clamp-1"
             :author="comic.author"
             :prefix="false" />
         </div>
@@ -1207,16 +1370,24 @@ async function exportCbz() {
         <div class="ml-auto flex items-center gap-1 shrink-0">
           <span
             v-if="comic.isDownloaded"
-            class="flex items-center justify-center w-5 h-5 rounded bg-green-1 text-green-6"
+            class="favorite-list-badge flex items-center justify-center rounded bg-green-1 text-green-6"
             :title="t('favorite.downloaded')">
-            <PhDownloadSimple :size="12" />
+            <PhDownloadSimple :size="12 * store.favoriteListScale" />
           </span>
           <span
             v-if="comic.isExported"
-            class="flex items-center justify-center w-5 h-5 rounded bg-blue-1 text-blue-6"
+            class="favorite-list-badge flex items-center justify-center rounded bg-blue-1 text-blue-6"
             :title="t('favorite.exported')">
-            <PhFileZip :size="12" />
+            <PhFileZip :size="12 * store.favoriteListScale" />
           </span>
+          <n-button
+            :size="store.favoriteListScale === 2 ? 'medium' : store.favoriteListScale === 1.5 ? 'small' : 'tiny'"
+            quaternary
+            :title="t('classification.editComic')"
+            :aria-label="t('classification.editComic')"
+            @click.stop="openClassificationEditor(comic.id, comic.name, comic.author)">
+            <template #icon><PhTag :size="16 * store.favoriteListScale" /></template>
+          </n-button>
         </div>
       </div>
       <div ref="sentinelRef" class="flex justify-center">
@@ -1230,3 +1401,44 @@ async function exportCbz() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.favorite-card-select {
+  border-color: rgb(255 255 255 / 85%);
+  background-color: rgb(20 24 32 / 22%);
+  color: white;
+}
+
+.favorite-card-select[aria-checked='true'] {
+  opacity: 1;
+  border-color: #1677d2;
+  background-color: #1677d2;
+}
+
+.favorite-card-select:focus-visible {
+  outline: 2px solid #8bc9ff;
+  outline-offset: 2px;
+}
+
+.favorite-list-row {
+  gap: calc(0.5rem * var(--favorite-list-scale));
+  padding: calc(0.25rem * var(--favorite-list-scale));
+  font-size: calc(0.875rem * var(--favorite-list-scale));
+  line-height: calc(1.25rem * var(--favorite-list-scale));
+}
+
+.favorite-list-cover {
+  width: calc(2rem * var(--favorite-list-scale));
+  height: calc(2.75rem * var(--favorite-list-scale));
+}
+
+.favorite-list-author {
+  font-size: calc(0.75rem * var(--favorite-list-scale));
+  line-height: calc(1rem * var(--favorite-list-scale));
+}
+
+.favorite-list-badge {
+  width: calc(1.25rem * var(--favorite-list-scale));
+  height: calc(1.25rem * var(--favorite-list-scale));
+}
+</style>

@@ -13,6 +13,7 @@ import type { CommentTarget } from '../../comments/useComments.ts'
 import ChapterDownloadPanel from './components/ChapterDownloadPanel.vue'
 import ChapterExportPanel from './components/ChapterExportPanel.vue'
 import FavoriteButton from '../../components/FavoriteButton.vue'
+import { openClassificationEditor } from '../../localClassification.ts'
 import { NButton, NEmpty, NIcon, useMessage } from 'naive-ui'
 import { localCoverUrl } from '../../reader/protocol.ts'
 import { getProgress, progressLabel } from '../../reader/progress.ts'
@@ -168,10 +169,16 @@ async function showComicDownloadDirInFileManager() {
             <span v-if="progressText !== ''" class="text-xs text-gray-500">{{ progressText }}</span>
             <FavoriteButton
               :comic-id="store.pickedComic.id"
+              :comic-title="store.pickedComic.name"
+              :comic-author="store.pickedComic.author.join('、')"
               :is-favorite="store.pickedComic.is_favorite"
               variant="button"
               @favorite-changed="reloadPickedComic" />
-            <!-- 评论入口：就在收藏按钮右边 -->
+            <n-button
+              size="small"
+              @click="openClassificationEditor(store.pickedComic.id, store.pickedComic.name, store.pickedComic.author)">
+              {{ t('classification.editComic') }}
+            </n-button>
             <n-button size="small" @click="commentsShowing = true">
               <template #icon>
                 <n-icon>

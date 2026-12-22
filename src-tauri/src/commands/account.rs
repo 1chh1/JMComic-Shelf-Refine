@@ -14,6 +14,8 @@ pub async fn login(
     username: String,
     password: String,
 ) -> CommandResult<GetUserProfileRespData> {
+    #[cfg(desktop)]
+    let mut favorite_account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
     let jm_client = app.get_jm_client();
 
     let user_profile = jm_client
@@ -21,6 +23,8 @@ pub async fn login(
         .await
         .map_err(|err| CommandError::from("登录失败", err))?;
 
+    #[cfg(desktop)]
+    favorite_account.set(Some(user_profile.uid.clone()));
     Ok(user_profile)
 }
 
@@ -28,10 +32,14 @@ pub async fn login(
 #[tauri::command]
 #[specta::specta]
 #[instrument(level = "error", skip_all)]
-pub fn logout(app: AppHandle) -> CommandResult<()> {
+pub async fn logout(app: AppHandle) -> CommandResult<()> {
+    #[cfg(desktop)]
+    let mut favorite_account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
     app.get_jm_client().logout();
     // 索引文件按账号分，换账号后不能再用缓存里的 uid
     favorites_index::reset_account_uid();
+    #[cfg(desktop)]
+    favorite_account.set(None);
     Ok(())
 }
 
@@ -46,6 +54,8 @@ pub fn take_session_expired() -> bool {
 #[specta::specta]
 #[instrument(level = "error", skip_all)]
 pub async fn get_user_profile(app: AppHandle) -> CommandResult<GetUserProfileRespData> {
+    #[cfg(desktop)]
+    let mut favorite_account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
     let jm_client = app.get_jm_client();
 
     let user_profile = jm_client
@@ -53,6 +63,8 @@ pub async fn get_user_profile(app: AppHandle) -> CommandResult<GetUserProfileRes
         .await
         .map_err(|err| CommandError::from("获取用户信息失败", err))?;
 
+    #[cfg(desktop)]
+    favorite_account.set(Some(user_profile.uid.clone()));
     Ok(user_profile)
 }
 

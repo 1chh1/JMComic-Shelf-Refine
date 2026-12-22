@@ -9,11 +9,12 @@ import IconButton from './IconButton.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import AuthorLinks from './AuthorLinks.vue'
 import { localCoverUrl } from '../reader/protocol.ts'
-import { PhBookOpen, PhDownloadSimple, PhFileZip, PhFolderOpen } from '@phosphor-icons/vue'
+import { PhBookOpen, PhDownloadSimple, PhFileZip, PhFolderOpen, PhTag } from '@phosphor-icons/vue'
 import { hoverCover, unhoverCover } from './coverPreview.ts'
 import { ComicLayout } from '../types.ts'
 import { useI18n } from '../i18n.ts'
 import { useConfirmWholeComic } from '../confirmWholeComic.ts'
+import { openClassificationEditor } from '../localClassification.ts'
 
 const store = useStore()
 const { t } = useI18n()
@@ -113,23 +114,23 @@ function onCoverPointerEnter(event: PointerEvent) {
 <template>
   <n-card content-style="padding: 0.25rem;" hoverable>
     <div
-      class="relative"
-      :class="layout === 'list' ? 'flex' : 'group flex flex-col'">
-      <img
-        :class="
-          layout === 'list'
-            ? 'w-18 object-cover mr-3 cursor-pointer transition-transform duration-200 hover:scale-106'
-            : 'w-full aspect-[3/4] object-cover rounded cursor-pointer transition-transform duration-200 group-hover:scale-105'
-        "
-        :data-cover-id="comicId"
-        :data-cover-dir="comicDownloadDir"
-        loading="lazy"
-        :src="localCoverUrl(comicId, comicDownloadDir)"
-        alt=""
-        referrerpolicy="no-referrer"
-        @click="pickComic"
-        @pointerenter="onCoverPointerEnter"
-        @pointerleave="unhoverCover" />
+      class="relative group flex"
+      :class="layout === 'list' ? '' : 'flex-col'">
+      <div class="relative" :class="layout === 'list' ? 'w-18 mr-3 flex' : 'w-full'">
+        <img
+          class="w-full object-cover cursor-pointer transition-transform duration-200"
+          :class="layout === 'list' ? 'hover:scale-106' : 'aspect-[3/4] rounded group-hover:scale-105'"
+          :data-cover-id="comicId"
+          :data-cover-dir="comicDownloadDir"
+          loading="lazy"
+          :src="localCoverUrl(comicId, comicDownloadDir)"
+          alt=""
+          referrerpolicy="no-referrer"
+          @click="pickComic"
+          @pointerenter="onCoverPointerEnter"
+          @pointerleave="unhoverCover" />
+        <slot name="cover-overlay" />
+      </div>
       <!-- 取详情期间盖一层 spinner：点击后立刻有反馈，同时挡住连点 -->
       <div
         v-if="picking"
@@ -156,7 +157,7 @@ function onCoverPointerEnter(event: PointerEvent) {
             {{ t('comic.category') }}{{ comicCategory.title }} {{ comicCategorySub.title }}
           </span>
         </div>
-        <div :class="layout === 'list' ? 'flex' : 'flex opacity-0 transition-opacity duration-150 group-hover:opacity-100'">
+        <div :class="layout === 'list' ? 'flex' : 'flex flex-wrap opacity-0 transition-opacity duration-150 group-hover:opacity-100'">
           <!-- 调用方自己的操作（历史页的删除）插在左侧，不传就什么都不渲染，收藏夹/本地库存行为不变 -->
           <slot name="extra-actions" />
           <IconButton
@@ -182,7 +183,14 @@ function onCoverPointerEnter(event: PointerEvent) {
             <n-spin v-if="openingReader" :size="14" />
             <PhBookOpen v-else :size="20" />
           </IconButton>
-          <FavoriteButton :comic-id="comicId" :is-favorite="isFavorite" @favorite-changed="onFavoriteChanged" />
+          <FavoriteButton :comic-id="comicId" :comic-title="comicTitle" :comic-author="comicAuthor"
+            :is-favorite="isFavorite" @favorite-changed="onFavoriteChanged" />
+          <IconButton
+            :title="t('classification.editComic')"
+            :aria-label="t('classification.editComic')"
+            @click="openClassificationEditor(comicId, comicTitle, comicAuthor)">
+            <PhTag :size="20" />
+          </IconButton>
         </div>
       </div>
     </div>

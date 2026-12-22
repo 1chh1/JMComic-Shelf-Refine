@@ -1,18 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2.0.0-rc",
-  "productName": "JMComic Shelf",
-  "version": "1.2.15",
+  "productName": "JMComic Shelf Refine",
+  "version": "10.0.0",
   "identifier": "com.slumber999.jmcomic-shelf",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm dev:desktop",
     "devUrl": "http://localhost:5005",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm build:desktop",
     "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
-        "title": "禁漫书架",
+        "title": "禁漫书架 Refine",
         "width": 600,
         "height": 720,
         "minWidth": 600,

@@ -14,6 +14,7 @@ const store = useStore()
 const { t } = useI18n()
 const message = useMessage()
 const dialog = useDialog()
+defineProps<{ profileMode?: boolean }>()
 
 const loginDialogShowing = ref<boolean>(false)
 
@@ -91,7 +92,7 @@ function confirmLogout() {
         <span class="font-semibold truncate">{{ store.userProfile?.username ?? t('account.notLoggedIn') }}</span>
       </div>
       <div class="ml-auto flex shrink-0 gap-2">
-        <n-button size="small" @click="loginDialogShowing = true">
+        <n-button v-if="!profileMode || store.userProfile === undefined" size="small" @click="loginDialogShowing = true">
           {{ store.userProfile === undefined ? t('account.login') : t('account.switchAccount') }}
         </n-button>
         <n-button v-if="store.userProfile !== undefined" size="small" type="error" secondary @click="confirmLogout">

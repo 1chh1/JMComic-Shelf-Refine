@@ -7,6 +7,7 @@ const multiScanCache = new Map<string, MultiScanState>()
 
 <script setup lang="ts">
 import { useSearchBlock } from '../searchBlock.ts'
+import { invoke } from '@tauri-apps/api/core'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { showError } from '../errors.ts'
 import { commands, SearchSort } from '../bindings.ts'
@@ -82,6 +83,35 @@ const searchInput = ref<string>('')
 const searching = ref<boolean>(false)
 /// 多标签搜索开关：默认关闭，关闭时多关键词也交回官方（官方按 OR 处理）；不写配置，重进即为关闭
 const multiTagSearchEnabled = ref<boolean>(false)
+type Operator = '' | '+' | '-'
+const tagOperator = ref<Operator>('')
+const manualTag = ref('')
+const accountTags = ref<string[]>([])
+const fetchingTags = ref(false)
+let tagRequest = 0
+watch(() => store.userProfile?.uid, () => {
+  tagRequest++
+  accountTags.value = []
+  fetchingTags.value = false
+}, { flush: 'sync' })
+
+async function refreshAccountTags() {
+  const accountUid = store.userProfile?.uid
+  if (!accountUid || fetchingTags.value) return
+  const id = ++tagRequest
+  fetchingTags.value = true
+  try {
+    const names = await invoke<string[]>('get_favorite_tags', { accountUid })
+    if (tagRequest !== id) return
+    accountTags.value = names
+    officialTagsExpanded.value = true
+    if (!names.length) message.info(t('search.noSavedTags'))
+  } catch (error) {
+    if (id === tagRequest) message.error(String(error))
+  } finally {
+    if (id === tagRequest) fetchingTags.value = false
+  }
+}
 const sortSelected = ref<SearchSort>('Latest')
 const searchPage = ref<number>(1)
 /// 当前展示的多关键词 AND 结果（undefined = 普通关键词搜索或分类浏览）
@@ -379,7 +409,7 @@ async function search(keyword: string, page: number, sort: SearchSort) {
 
   // 只有开了多标签开关、且切出 2 个以上关键词才走本地严格 AND；否则一律官方路径（多关键词官方按 OR）
   const keywords = splitKeywords(trimmed)
-  if (multiTagSearchEnabled.value && keywords.length > 1) {
+  if (multiTagSearchEnabled.value && keywords.length > 1 && !keywords.some(isOperatorToken)) {
     if (page === 1) {
       pushHistory(trimmed)
     }
@@ -639,17 +669,48 @@ function loadPage(page: number) {
 
 /// 当前搜索词里的所有词（空格分隔），用来高亮已经加进搜索词的标签
 const keywordTokens = computed(() => new Set(splitKeywords(searchInput.value)))
+const isOperatorToken = (word: string) => /^[+-].+/.test(word)
+const useOfficialSyntax = computed(() => [...keywordTokens.value].some(isOperatorToken))
+
+function tagType(name: string) {
+  if (keywordTokens.value.has('-' + name)) return 'error'
+  if (keywordTokens.value.has('+' + name)) return 'success'
+  return keywordTokens.value.has(name) ? 'primary' : 'default'
+}
+
+function toggleOperator(mode: Operator) {
+  tagOperator.value = tagOperator.value === mode ? '' : mode
+  manualTag.value = ''
+  if (tagOperator.value) officialTagsExpanded.value = true
+}
 
 /// 点击标签：累加到当前搜索词后面（空格分隔，禁漫支持多标签搜索）
 /// - 再点一次同一个标签 = 从搜索词里去掉
 /// - 这里不触发搜索、也不收起标签区，方便连着点好几个标签
 /// - 收起标签区的时机改成"真正触发搜索时"（见 search()）
 function onTagClick(tag: string) {
+  tag = tag.trim()
+  if (!tag) return
   const tokens = splitKeywords(searchInput.value)
-  const next = tokens.includes(tag)
-    ? tokens.filter((token) => token !== tag)
-    : [...tokens, tag]
+  const mode = tagOperator.value
+  if (mode && (/\s/.test(tag) || /^[+-]/.test(tag))) {
+    message.info(t('search.singleTag'))
+    return
+  }
+  const next = tokens.filter((word) => ![tag, '+' + tag, '-' + tag].includes(word))
+  if (!tokens.includes(mode + tag)) next.push(mode + tag)
+  // 保留基础搜索词，移除原词时允许把第一个包含条件提升为基础词。
+  const base = next.findIndex((word) => !isOperatorToken(word))
+  if (base !== 0 && next.length > 0) {
+    const first = base > 0 ? base : next.findIndex((word) => word.startsWith('+') && word.length > 1)
+    if (first < 0) {
+      message.info(t('search.needBase'))
+      return
+    }
+    next.unshift(next.splice(first, 1)[0].replace(/^\+/, ''))
+  }
   searchInput.value = next.join(' ')
+  manualTag.value = ''
 }
 
 function onYearChange(value: number) {
@@ -663,6 +724,8 @@ function onMonthChange(value: number) {
 }
 
 function resetFilters() {
+  tagOperator.value = ''
+  manualTag.value = ''
   categorySelected.value = null
   browsingCategorySlug.value = null
   browsingCategoryName.value = ''
@@ -692,7 +755,10 @@ function resetFilters() {
            点完开关焦点还留在按钮上，就会一直挂着一道橙线 -->
       <n-button
         size="small"
-        :type="multiTagSearchEnabled ? 'primary' : 'default'"
+        :title="t(useOfficialSyntax ? 'search.officialSyntax' : 'search.strict')"
+        :aria-label="t('search.strict')"
+        :disabled="useOfficialSyntax"
+        :type="multiTagSearchEnabled && !useOfficialSyntax ? 'primary' : 'default'"
         :class="multiTagSearchEnabled ? '' : 'multi-tag-toggle-off'"
         @click="multiTagSearchEnabled = !multiTagSearchEnabled">
         <template #icon>
@@ -775,8 +841,23 @@ function resetFilters() {
       <n-button size="small" @click="resetFilters">{{ t('search.resetFilters') }}</n-button>
     </div>
 
-    <!-- 常用标签（官方 + 本地）：展开状态跟视图走（首页展开、搜索收起），用户点标题可手动覆盖 -->
-    <div v-if="categoryResp !== undefined && categoryResp.blocks.length > 0" class="flex flex-col gap-1 box-border px-2">
+    <div class="flex items-center gap-1 flex-wrap px-2">
+      <n-button size="tiny" :type="tagOperator === '+' ? 'success' : 'default'"
+        :aria-pressed="tagOperator === '+'" @click="toggleOperator('+')">{{ t('search.includeTags') }}</n-button>
+      <n-button size="tiny" :type="tagOperator === '-' ? 'error' : 'default'"
+        :aria-pressed="tagOperator === '-'" @click="toggleOperator('-')">{{ t('search.excludeTags') }}</n-button>
+      <n-button v-if="store.userProfile" size="tiny" :loading="fetchingTags" @click="refreshAccountTags">
+        {{ t('search.savedTags') }}
+      </n-button>
+      <template v-if="tagOperator">
+        <n-input v-model:value="manualTag" size="small" class="flex-1 min-w-32" clearable
+          :placeholder="t('search.operatorHint')" @keydown.enter.prevent="onTagClick(manualTag)" />
+        <n-button size="tiny" :disabled="!manualTag.trim()" @click="onTagClick(manualTag)">{{ t('search.addTerm') }}</n-button>
+      </template>
+      <span v-else-if="useOfficialSyntax" class="text-xs opacity-75">{{ t('search.officialSyntax') }}</span>
+    </div>
+    <div v-if="categoryResp?.blocks?.length || accountTags.length || localTags.length || localAuthors.length"
+      class="flex flex-col gap-1 box-border px-2 min-h-0 overflow-y-auto max-h-45%">
       <div
         class="flex items-center gap-1 text-xs text-gray-500 cursor-pointer select-none"
         @click="officialTagsExpanded = !officialTagsExpanded">
@@ -787,7 +868,14 @@ function resetFilters() {
         <span class="text-gray-4">{{ officialTagsExpanded ? t('common.collapse') : t('common.expand') }}</span>
       </div>
       <div v-if="officialTagsExpanded" class="flex flex-col gap-1">
-        <div v-for="block in categoryResp.blocks" :key="block.title" class="flex items-start gap-1">
+        <div v-if="accountTags.length" class="flex items-start gap-1">
+          <span class="text-xs text-gray-400 shrink-0 w-18 text-right pt-0.5">{{ t('search.savedTags') }}</span>
+          <div class="flex flex-wrap gap-1">
+            <n-button v-for="name in accountTags" :key="name" size="tiny" secondary
+              :type="tagType(name)" @click="onTagClick(name)">{{ name }}</n-button>
+          </div>
+        </div>
+        <div v-for="block in categoryResp?.blocks ?? []" :key="block.title" class="flex items-start gap-1">
           <span class="text-xs text-gray-400 shrink-0 w-18 text-right pt-0.5">{{ block.title }}</span>
           <div class="flex flex-wrap gap-1">
             <n-button
@@ -795,7 +883,7 @@ function resetFilters() {
               :key="`${block.title}-${tag}`"
               size="tiny"
               secondary
-              :type="keywordTokens.has(tag) ? 'primary' : 'default'"
+              :type="tagType(tag)"
               @click="onTagClick(tag)">
               {{ tag }}
             </n-button>
@@ -811,7 +899,7 @@ function resetFilters() {
               :key="`author-${author.name}`"
               size="tiny"
               secondary
-              :type="keywordTokens.has(author.name) ? 'primary' : 'default'"
+              :type="tagType(author.name)"
               @click="onTagClick(author.name)">
               {{ author.name }}
             </n-button>
@@ -828,7 +916,7 @@ function resetFilters() {
               :key="`local-${tag.name}`"
               size="tiny"
               secondary
-              :type="keywordTokens.has(tag.name) ? 'primary' : 'default'"
+              :type="tagType(tag.name)"
               @click="onTagClick(tag.name)">
               {{ tag.name }}
             </n-button>

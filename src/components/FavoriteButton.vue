@@ -8,11 +8,14 @@ import { useStore } from '../store.ts'
 import IconButton from './IconButton.vue'
 import { PhStar } from '@phosphor-icons/vue'
 import { useI18n } from '../i18n.ts'
+import { shelf } from '../desktop/localShelf.ts'
 
 /// variant: 'icon' 用于漫画卡片，'button' 用于阅读器工具栏
 const props = withDefaults(
   defineProps<{
     comicId: number
+    comicTitle?: string
+    comicAuthor?: string
     isFavorite?: boolean
     variant?: 'icon' | 'button'
   }>(),
@@ -53,31 +56,44 @@ const favoriteOptions = computed<DropdownOption[]>(() => {
     })),
   )
 
+  if (props.comicTitle !== undefined && props.comicId > 0) {
+    options.push({ type: 'divider', key: 'divider' }, { label: t('shelf.add'), key: 'temporary' })
+  }
   return options
 })
 
 /// 列表走共享缓存，后台刷新
 function onFavoriteDropdownShow(show: boolean) {
-  if (show) {
+  if (show && store.userProfile?.uid) {
     void refreshFavoriteFolders()
   }
 }
 
 async function onFavoriteSelect(key: string) {
-  if (store.userProfile === undefined) {
+  if (key === 'temporary') {
+    try {
+      await shelf.add({ id: props.comicId, name: props.comicTitle ?? '', author: props.comicAuthor ?? '' })
+      message.success(t('shelf.added'))
+    } catch (error) {
+      message.error(String(error))
+    }
+    return
+  }
+  const accountUid = store.userProfile?.uid
+  if (accountUid === undefined) {
     message.warning(t('favoriteButton.needLogin'))
     return
   }
 
   if (key === 'add' || key === 'remove') {
-    const result = await commands.toggleFavorite(props.comicId)
+    const result = await commands.toggleFavorite(props.comicId, key === 'add', accountUid)
     if (result.status === 'error') {
       console.error(result.error)
       showError(result.error)
       return
     }
-    isFavoriteNow.value = key === 'add'
-    message.success(key === 'add' ? t('favoriteButton.addedToAll') : t('favoriteButton.removed'))
+    isFavoriteNow.value = result.data
+    message.success(result.data ? t('favoriteButton.addedToAll') : t('favoriteButton.removed'))
     emit('favoriteChanged')
     return
   }
@@ -86,13 +102,14 @@ async function onFavoriteSelect(key: string) {
     const folderId = key.slice('folder:'.length)
 
     if (!isFavoriteNow.value) {
-      const favoriteResult = await commands.toggleFavorite(props.comicId)
+      const favoriteResult = await commands.toggleFavorite(props.comicId, true, accountUid)
       if (favoriteResult.status === 'error') {
         console.error(favoriteResult.error)
         showError(favoriteResult.error)
         return
       }
-      isFavoriteNow.value = true
+      isFavoriteNow.value = favoriteResult.data
+      if (!favoriteResult.data) return
     }
 
     const moveResult = await commands.moveFavoriteToFolder(props.comicId, folderId)

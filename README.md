@@ -1,134 +1,100 @@
 <div align="center">
 
-<img src="docs/图标.png" width="112" alt="JMComic Shelf" />
+<img src="src-tauri/icons/128x128.png" alt="JMComic Shelf Refine 图标" width="88">
 
-# 禁漫书架 · JMComic Shelf
+# JMComic Shelf Refine
 
-禁漫天堂（JMComic / 18comic）客户端 · 桌面 / 安卓
-搜索 · 下载 · 任务管理 · 本地书库 · 内置阅读器
+**Windows 桌面版 · 多账号收藏管理、图片超分与本地画廊**
+
+[下载最新版本](https://github.com/1chh1/JMComic-Shelf-Refine/releases/latest) · [使用与备份](#数据与备份) · [从源码构建](#从源码构建) · [上游项目](https://github.com/Slumber999/JMComic-Shelf)
 
 </div>
 
-<p align="center">
-  <a href="https://github.com/Slumber999/JMComic-Shelf/releases"><img src="https://img.shields.io/github/v/release/Slumber999/JMComic-Shelf?style=flat-square&label=release&color=F97316&logo=github&logoColor=white" alt="release"></a>
-  <img src="https://img.shields.io/badge/platform-Windows_10_%2F_11_%7C_Android_8%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="platform">
-  <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
-  <img src="https://img.shields.io/badge/Vue-3-41B883?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3">
-  <img src="https://img.shields.io/badge/Rust-stable-DEA584?style=flat-square&logo=rust&logoColor=1a1a1a" alt="Rust">
-  <img src="https://img.shields.io/badge/license-MIT-97CA00?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT">
-</p>
-官方客户端提供的搜索、排行榜、每周连载、收藏夹、评论、浏览历史、签到、小说以及相应阅读器功能，客户端都完整支持，桌面与移动端大功能一致。下面是本项目新增和优化的功能。
+Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非官方桌面分支，保留了原项目的漫画搜索、排行榜、每周连载、收藏夹索引、漫画与小说阅读、下载任务、本地书库以及 CBZ / PDF 导出等功能。
 
-#### 如果本项目对你有帮助，欢迎点个**⭐**支持！
+这个版本重点解决两个问题。**多个账号收藏了同一本漫画，怎样只下载一次？阅读时遇到小字或想单独留下的一页，怎样看清、保存并找到出处？**
 
-- **多关键词搜索**：搜索框右侧开关，多个关键词按标签取精确交集（更慢但更准）
-- **屏蔽词**：屏蔽搜索结果里含指定标签的漫画
-- **收藏夹搜索**：官方没有接口，用本地索引按标题 / 作者 / 禁漫号过滤，零请求瞬间搜索
-- **收藏夹按标签筛选**：标签抽屉多选，本地索引精确筛选
-- **本地分组**：把收藏夹里的漫画建立分组，纯本地
-- **本地标签云**：离线聚合已下载漫画的标签，点击触发搜索或收藏夹筛选
-- **作者收藏**：详情页可收藏作者，作者进入本地标签体系，可快捷搜索或筛库存
-- **评论屏蔽**：按关键词屏蔽广告评论，可一键屏蔽高频广告关键词
-- **本地阅读历史**：可在设置项中与官方历史切换，上限500本，本地无同步功能
-- **本地库存**：下载 / 导出两种来源切换，网格与立体书架，标签筛选
-- **导出 cbz / pdf**：把已下载的漫画打包成单文件
-- **免下载直出 cbz**：图片在内存里取回、还原拼图后直接打包cbz
-- **快速阅读器**：导出成自包含的 HTML 分享包，离线可看，方便直接分享
-- **语言**：适配简体中文 / 繁体中文
+## 快速开始
 
-## 界面截图
+在 [Releases](https://github.com/1chh1/JMComic-Shelf-Refine/releases) 下载 Windows x64 的 `.exe`，双击运行，无需解压源码或安装开发工具。程序使用 Microsoft Edge WebView2。如果系统缺少运行环境，可从 [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 Evergreen Runtime。
 
-| **搜索** | **收藏夹** |
-| :---: | :---: |
-| [![搜索](docs/搜索.png)](docs/搜索.png) | [![收藏夹](docs/收藏夹.png)](docs/收藏夹.png) |
-| 关键词 + 标签，码中为本地标签云 | 搜索、批量下载或导出 cbz、一键同步收藏夹 |
+已有桌面版用户请先退出原有窗口并备份重要数据。Refine 沿用原有多账号数据目录，移动 EXE 不会移动账号数据。同一账号再次启动会唤起已有窗口。
 
-| **每周连载** | **小说列表** |
-| :---: | :---: |
-| [![每周连载](docs/每周连载.png)](docs/每周连载.png) | [![小说](docs/小说.png)](docs/小说.png) |
-| 按星期浏览官方连载更新，可切换全部 / 日漫 / 韩漫 | 顶部「小说」页签，包含搜索与网格浏览 |
+## 多账号收藏管理
 
-| **本地库存** | **评论屏蔽** |
-| :---: | :---: |
-| [![本地库存](docs/本地库存.png)](docs/本地库存.png) | [![屏蔽词](docs/屏蔽词.png)](docs/屏蔽词.png) |
-| 下载与导出两个目录，本地封面与标签云 | 按关键词屏蔽广告评论，可自行添加屏蔽词，如“瀏覽器"、”🉑“等特殊词 |
+### 找出重复收藏，只下载一份
 
-## 安卓端
+1. 从右上角的「账号管理」为每个账号打开独立窗口，各自登录。账号配置、正式收藏索引和自定义标签按账号隔离。
+2. 在各窗口的「收藏总览」中分别点击「同步当前账号」。同步由用户手动发起。之后打开总览可直接查看本地记录。
+3. 在任一窗口点「刷新本地档案」，筛选「已确认重复收藏」。同一 JM 编号只显示一行，行内列出收藏它的账号和文件夹。
+4. 勾选后可批量下载，也可以「复制到当前账号」。复制会向当前账号添加正式收藏，保留来源账号的收藏。
 
-[![安卓端](docs/安卓.png)](docs/安卓.png)
+总览支持按标题、作者、漫画标签、自定义标签和收藏账号数排序。服务端可能只返回前 2,000 本。同步不完整时，之前见过但本次未读到的记录会标为「待确认」。从未返回过的条目无法凭空补齐。
 
-[![安卓端](docs/安卓2.png)](docs/安卓2.png)
+### 给正式收藏打自己的标签
 
-## 下载
+在漫画卡片或详情中打开「本地标签」。已有标签直接点选，找不到时再新增。一本漫画可以有多个标签，在「本地分类」中按标签查看。
 
-前往 [Releases](https://github.com/Slumber999/JMComic-Shelf/releases) 下载：
+- 只有当前账号已经正式收藏的漫画可以打标签。漫画原有标签和自定义标签分开显示。
+- 在客户端确认取消收藏后，会移除该账号对应的分类记录。其他漫画仍在使用的标签会保留，最后一次关联解除后才清理。
+- 收藏夹支持单本取消，也能勾选封面批量取消。正式收藏的勾选只在当前页有效，翻页后清空。
 
-- **Windows**：免安装单文件 exe
-- **Android**：arm64 APK，直接安装即可
+例如，账号 A 给同一本漫画加了「待看、系列」，账号 B 加了「系列、推荐」。总览合并显示「待看、系列、推荐」，切换到单个账号仍保留各自的标签。
 
-两端功能基本一致。作者尚未在 macOS / iOS 等其他系统验证，代码本身不受系统限制，需要请自行构建。
+### 临时收藏与正式收藏分开
 
-## 构建
+从星标菜单选择「加入临时收藏」，无需登录。临时清单在本机账号间共享，不占官方收藏额度，不提供自定义标签。支持搜索、跨页勾选和批量移除。移除只修改本地清单，不会取消正式收藏或删除已下载文件。
 
-需要 [Rust](https://www.rust-lang.org/tools/install)、[Node](https://nodejs.org/en)、[pnpm](https://pnpm.io/installation)。
+## 阅读与画廊
 
-```bash
-git clone https://github.com/Slumber999/JMComic-Shelf.git
-cd JMComic-Shelf
-pnpm install
+| 想做什么 | 如何操作 |
+| --- | --- |
+| 看清漫画细节 | 按住 **Ctrl** 滚动滚轮。放大后按住鼠标左键拖动，点击缩放比例复位。上下滚动和左右翻页模式均可用。 |
+| 放大低分辨率页面 | 点击「超分 ×2」，通过本机 Vulkan 和 Waifu2x 处理当前页。失败时继续显示原图。 |
+| 调整小说字号 | **Ctrl + 滚轮** 调到 12–40 px，行距和换行同步调整。点击字号复位。 |
+| 保存一页 | 右键指定图片，选择收藏到画廊、保存图片或裁剪另存。保存时取超分前的页面，裁剪会新建 PNG 副本。 |
+| 找回出处 | 在公共画廊中打开图片，点击「来源漫画」。方向键切换图片，支持缩放和拖动。 |
+| 继续阅读 | 章节目录标出已读、已下载、已导出等状态，打开时定位当前章节。本地阅读历史可保留 500、1,000 或 1,500 本。 |
 
-# 开发模式（改前端热更新）
-pnpm tauri dev
+超分适用于支持 Vulkan 的设备，可处理在线页面、本地图片和 CBZ 中的静态 JPEG、PNG、WebP。单张图片上限为 32 MiB、400 万像素、单边 8,192 像素。超分只改变阅读显示，下载和导出文件不会被重写。
 
-# 打包：exe + NSIS 安装包
-pnpm tauri build --bundles nsis
+## 搜索和界面
 
-# 只想要免安装 exe，不打安装包（产物在 src-tauri/target/release/）
-pnpm build
-pnpm tauri build --no-bundle
+- 在搜索页用「＋ 包含」「－ 排除」组合条件，或手动读取当前账号的官方收藏标签。带加减条件的搜索走官方语法，普通多词搜索仍可开启多标签精确匹配。
+- 在「配置 → 界面」开启黑暗模式。收藏卡片可选自动、每行 8 本或 5 本，列表支持原尺寸、1.5 倍和 2 倍。
+- 在「配置 → 空间」按下载、导出来源分页查看漫画占用，方便找出占用较大的条目。
+
+## 数据与备份
+
+**跨账号可见的内容包括收藏总览、临时收藏和画廊。** 同一台电脑上使用同一 Windows 用户的其他账号窗口也能查看这些内容。
+
+| 入口 | 可迁移的内容 | 导入行为 |
+| --- | --- | --- |
+| 收藏总览 → 导出档案 | 去重后的漫画、来源账号、收藏关系、漫画标签和各账号的自定义标签 | 合并到总览，保留来源归属。不会替你登录、写入官方收藏或覆盖当前账号的本地标签库。 |
+| 临时收藏 → 导出原版备份 | 临时收藏、单一分组、当前账号已建立的全部收藏索引、漫画标签缓存 | 可导入原版收藏、临时收藏和分组 JSON。预览后按 JM 编号追加到临时清单。分组会合并，漫画标签缓存只支持导出。 |
+| 画廊 → 导出画廊 ZIP | 图片、裁剪副本和来源索引 | 可读 ZIP 或含 `index.json` 与 `images` 的备份文件夹。已存在的条目会跳过。上游按页去重的客户端可能跳过同页的裁剪副本。 |
+
+这些导出文件各自独立。收藏总览档案不包含画廊、临时收藏、登录配置或阅读进度。临时收藏只保存书目，离线阅读请先下载正文。
+
+> **隐私提醒**　收藏档案和画廊备份可能包含账号 UID、收藏记录及图片。请勿公开上传备份、应用数据目录、登录配置、Cookie 或未脱敏的日志。程序运行时在当前 Windows 用户的 AppData 中保存数据。
+
+## 从源码构建
+
+公开开发分支为 `refine`，`main` 保留 Fork 时的上游代码。此分支只提供 Windows x64 桌面构建。使用 Node.js 22 LTS、pnpm 9.5.0、Rust stable MSVC、Visual Studio C++ 构建工具和 Windows SDK。环境准备可参考 [Tauri Windows 指南](https://v2.tauri.app/start/prerequisites/#windows)。
+
+```powershell
+git clone --branch refine https://github.com/1chh1/JMComic-Shelf-Refine.git
+Set-Location JMComic-Shelf-Refine
+pnpm install --frozen-lockfile
+powershell.exe -NoProfile -File .\scripts\build-windows.ps1
 ```
 
-### macOS 打包
+构建产物位于 `src-tauri\target\release\jmcomic-shelf.exe`。构建脚本锁定依赖并替换本机 Rust 路径。首次构建会下载固定版本的 Waifu2x 压缩包并校验 SHA-256。也可以将环境变量 `JM_SHELF_WAIFU_ARCHIVE` 指向同一版本的原始发行压缩包。
 
-需要 macOS 与 Xcode Command Line Tools（`xcode-select --install`）。
+## 项目来源与许可
 
-```bash
-# Apple Silicon（M 系列）
-pnpm tauri build --target aarch64-apple-darwin
+Refine 基于 [Slumber999/JMComic-Shelf 的上游提交 5559bb4](https://github.com/Slumber999/JMComic-Shelf/commit/5559bb4ceea9825f6e3f28afb8978891abf50978)，选择性适配后续更新。版本号独立于上游。感谢 [lanyeeee/jmcomic-downloader](https://github.com/lanyeeee/jmcomic-downloader) 的原始工作。
 
-# Intel 机型
-pnpm tauri build --target x86_64-apple-darwin
+项目源代码沿用 [MIT 许可证](LICENSE)。超分使用 [waifu2x-ncnn-vulkan](https://github.com/nihui/waifu2x-ncnn-vulkan)、[ncnn](https://github.com/Tencent/ncnn) 和 [waifu2x](https://github.com/nagadomi/waifu2x)。相关许可见 [licenses](licenses/)。
 
-# 通用包（两种芯片都能跑，需先装两个 target）
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-pnpm tauri build --target universal-apple-darwin
-```
-
-产物在 `src-tauri/target/<target>/release/bundle/dmg/*.dmg`。
-
-## 反馈与贡献
-
-- Bug、功能建议：欢迎开 issue
-- 想要上游原版的功能或问题反馈，请去 [原仓库](https://github.com/lanyeeee/jmcomic-downloader)
-
-## 免责声明
-
-- 本工具仅供学习、研究、交流使用，请勿用于商业用途
-- 使用者应自行承担使用风险；作者不对使用本工具造成的任何损失、法律纠纷或其他后果负责
-- 请遵守你所在地区的法律法规，支持正版
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=Slumber999%2FJMComic-Shelf&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Slumber999/JMComic-Shelf&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Slumber999/JMComic-Shelf&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Slumber999/JMComic-Shelf&type=date&legend=top-left" />
- </picture>
-</a>
-
-## 许可证与致谢
-
-- [MIT License](./LICENSE)
-- 基于 [lanyeeee/jmcomic-downloader](https://github.com/lanyeeee/jmcomic-downloader) 二次开发：原始版权、核心下载逻辑与界面设计归原作者所有
-- 本项目新增部分同样以 MIT 协议开源
+本项目由社区独立维护，与平台官方无隶属关系。在线功能可能随服务端变化而失效。请遵守所在地法律、平台规则及作品授权范围。

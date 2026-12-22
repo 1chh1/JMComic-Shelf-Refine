@@ -24,13 +24,13 @@ onMounted(async () => {
     <img :src="icon" alt="icon" class="w-32 h-32" />
     <div class="text-center">
       <div class="text-lg font-bold">{{ t('about.name') }}</div>
-      <div class="text-xs text-gray-400">JMComic Shelf</div>
+      <div class="text-xs text-gray-400">JMComic Shelf Refine</div>
     </div>
     <div class="text-center text-gray-400 text-xs leading-5">
       <div>{{ t('about.basedOn') }}</div>
       <div>
-        <n-a href="https://github.com/lanyeeee/jmcomic-downloader" target="_blank">
-          lanyeeee/jmcomic-downloader
+        <n-a href="https://github.com/Slumber999/JMComic-Shelf" target="_blank">
+          Slumber999/JMComic-Shelf
         </n-a>
       </div>
       <div>{{ t('about.fork') }}</div>
@@ -42,8 +42,8 @@ onMounted(async () => {
       </div>
       <div class="flex items-center justify-between py-2 px-4 bg-gray-100 rounded-lg">
         <span class="text-gray-500">{{ t('about.repo') }}</span>
-        <n-a href="https://github.com/Slumber999/JMComic-Shelf" target="_blank">
-          Slumber999/JMComic-Shelf
+        <n-a href="https://github.com/1chh1/JMComic-Shelf-Refine" target="_blank">
+          1chh1/JMComic-Shelf-Refine
         </n-a>
       </div>
       <div class="flex items-center justify-between py-2 px-4 bg-gray-100 rounded-lg">

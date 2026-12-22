@@ -57,6 +57,33 @@ let closed = true
 let requestSeq = 0
 
 const scrollContainer = ref<HTMLElement>()
+const textSize = ref(16)
+
+async function zoomText(size: number, event?: WheelEvent) {
+  const container = scrollContainer.value
+  if (container === undefined || size === textSize.value) return
+  const target = event?.target
+  const paragraph = target instanceof HTMLElement ? target.closest<HTMLElement>('.novel-paragraph') : undefined
+  const y = event?.clientY
+  const before = paragraph?.getBoundingClientRect()
+  const fallback = captureScrollAnchor()
+  textSize.value = size
+  if (paragraph == null || before === undefined || before.height === 0 || y === undefined) {
+    await keepScrollAnchor(fallback)
+    return
+  }
+  await nextTick()
+  const after = paragraph.getBoundingClientRect()
+  container.scrollTop += after.top + (y - before.top) / before.height * after.height - y
+}
+
+function onWheel(event: WheelEvent) {
+  if (!event.ctrlKey) return
+  event.preventDefault()
+  if (!opening.value && !failed.value && event.deltaY !== 0) {
+    void zoomText(Math.min(40, Math.max(12, textSize.value - Math.sign(event.deltaY) * 2)), event)
+  }
+}
 
 // ---------- 打开 / 关闭 ----------
 
@@ -238,9 +265,8 @@ watch(readerWidth, () => {
   void keepScrollAnchor(captureScrollAnchor())
 })
 
-// 正文字体跟着宽度百分比走，字号和行距用固定默认值
-watch(paragraphs, () => void nextTick(syncHandleLeft))
-// 正文长度变化会重排，高度变了 target 要重新对齐
+// 正文或字号变化后，滚动条可能出现或消失。
+watch([paragraphs, textSize], () => void nextTick(syncHandleLeft))
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
@@ -272,6 +298,7 @@ onBeforeUnmount(() => {
         </span>
 
         <span v-if="opening" class="text-orange-4 whitespace-nowrap">{{ t('novel.loadingChapter') }}</span>
+        <n-button size="small" :title="t('novel.zoomHint')" @click="zoomText(16)">{{ textSize }} px</n-button>
         <span class="text-gray-400 whitespace-nowrap">
           {{ chapterIndex + 1 }} / {{ chapters.length || '…' }}
         </span>
@@ -333,7 +360,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 正文：按段落渲染，不用 v-html -->
-    <div ref="scrollContainer" class="flex-1 min-h-0 overflow-auto flex flex-col items-center">
+    <div ref="scrollContainer" class="flex-1 min-h-0 overflow-auto flex flex-col items-center" @wheel="onWheel">
       <div v-if="opening" class="flex flex-col items-center gap-5 py-20 text-white">
         <loading-spinner :size="14" />
         <span class="text-gray-400">{{ t('novel.loadingChapter') }}</span>
@@ -345,7 +372,7 @@ onBeforeUnmount(() => {
         v-else
         data-content-edge
         class="shrink-0 py-4 pb-16"
-        :style="{ width: readerWidth + '%' }">
+        :style="{ width: readerWidth + '%', fontSize: textSize + 'px' }">
         <h2 class="novel-heading">{{ chapterTitle }}</h2>
         <p v-if="paragraphs.length === 0" class="text-gray-500">{{ t('novel.emptyChapter') }}</p>
         <p v-for="(paragraph, index) in paragraphs" :key="index" class="novel-paragraph">{{ paragraph }}</p>
@@ -356,14 +383,17 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .novel-heading {
-  @apply m-0 mb-4 text-center text-base font-medium text-gray-300;
+  @apply m-0 text-center font-medium text-gray-300;
+  margin-bottom: 1em;
+  font-size: 1.15em;
+  overflow-wrap: anywhere;
 }
 
 .novel-paragraph {
-  @apply m-0 mb-2 text-justify;
-  font-size: 16px;
+  @apply m-0 text-justify;
+  margin-bottom: 0.5em;
   line-height: 2;
   color: #dcdcdc;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 </style>

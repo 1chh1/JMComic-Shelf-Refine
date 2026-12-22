@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 
 /// 本地阅读历史：只记漫画与章节，不记页码
-/// - 存 `reader-history:<comicId>`，一漫画一条，按 lastAt 保留最近 500 本
+/// - 存 `reader-history:<comicId>`，一漫画一条，按 lastAt 保留最近的记录
 export interface LocalHistoryEntry {
   comicId: number
   comicTitle: string
@@ -13,7 +13,37 @@ export interface LocalHistoryEntry {
 }
 
 const KEY_PREFIX = 'reader-history:'
-const MAX_ENTRIES = 500
+const LIMIT_KEY = 'view:localHistoryLimit'
+export const LOCAL_HISTORY_LIMITS = [500, 1000, 1500] as const
+
+function loadLimit(): number {
+  try {
+    const saved = Number(localStorage.getItem(LIMIT_KEY))
+    if (LOCAL_HISTORY_LIMITS.includes(saved as (typeof LOCAL_HISTORY_LIMITS)[number])) {
+      return saved
+    }
+  } catch {
+    // 忽略读取失败
+  }
+  return 500
+}
+
+/// 本地历史保留上限（本），可在设置页调整
+export const localHistoryLimit = ref<number>(loadLimit())
+
+export function setLocalHistoryLimit(value: number): void {
+  if (!LOCAL_HISTORY_LIMITS.includes(value as (typeof LOCAL_HISTORY_LIMITS)[number])) {
+    return
+  }
+  try {
+    localStorage.setItem(LIMIT_KEY, String(value))
+  } catch {
+    return
+  }
+  localHistoryLimit.value = value
+  loadAll()
+  trim()
+}
 
 const entries = ref<Record<string, LocalHistoryEntry>>({})
 
@@ -51,10 +81,10 @@ function loadAll(): void {
 
 function trim(): void {
   const list = Object.values(entries.value).sort((a, b) => b.lastAt - a.lastAt)
-  if (list.length <= MAX_ENTRIES) {
+  if (list.length <= localHistoryLimit.value) {
     return
   }
-  for (const entry of list.slice(MAX_ENTRIES)) {
+  for (const entry of list.slice(localHistoryLimit.value)) {
     delete entries.value[String(entry.comicId)]
     try {
       localStorage.removeItem(KEY_PREFIX + entry.comicId)
@@ -125,4 +155,15 @@ export function clearLocalHistory(): void {
 }
 
 loadAll()
-window.addEventListener('storage', loadAll)
+let reloadQueued = false
+window.addEventListener('storage', ({ key }) => {
+  if (key === null || key === LIMIT_KEY) localHistoryLimit.value = loadLimit()
+  if (key !== null && !key.startsWith(KEY_PREFIX)) return
+  // 批量缩减历史时，其他阅读窗口只需在下一帧重读一次。
+  if (reloadQueued) return
+  reloadQueued = true
+  requestAnimationFrame(() => {
+    reloadQueued = false
+    loadAll()
+  })
+})

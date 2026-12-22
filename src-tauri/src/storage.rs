@@ -24,7 +24,8 @@ use crate::config::LocalLibrarySource;
 use crate::extensions::{AppHandleExt, WalkDirEntryExt};
 use crate::{local_index, logger};
 
-/// 「占用最大的漫画」只列这么多本（页面标题会跟着这个数显示）
+/// 移动页仍只显示最大的三本，桌面页复用同一次扫描的完整列表并分页。
+#[cfg(not(desktop))]
 const BIGGEST_COMIC_COUNT: usize = 3;
 /// 日志最多保留这么久
 const LOG_KEEP_DURATION: Duration = Duration::from_secs(24 * 60 * 60);
@@ -120,6 +121,7 @@ pub fn stats(app: &AppHandle) -> eyre::Result<StorageStats> {
         }))
         .collect();
     biggest_comics.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    #[cfg(not(desktop))]
     biggest_comics.truncate(BIGGEST_COMIC_COUNT);
 
     Ok(StorageStats {

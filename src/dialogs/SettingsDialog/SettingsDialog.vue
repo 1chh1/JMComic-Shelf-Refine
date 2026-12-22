@@ -42,7 +42,7 @@ async function showConfigInFileManager() {
         <n-tabs v-model:value="currentTabName" type="line" size="small">
           <n-tab-pane name="account_settings" :tab="t('settings.tab.account')">
             <div class="max-h-[50vh] overflow-y-auto pr-1">
-              <AccountSettings />
+              <AccountSettings :profile-mode="true" />
             </div>
           </n-tab-pane>
           <n-tab-pane name="download_settings" :tab="t('settings.tab.downloadExport')">

@@ -91,9 +91,9 @@ async getRanking(category: string, order: string, page: number) : Promise<Result
 /**
  * 收藏 / 取消收藏
  */
-async toggleFavorite(comicId: number) : Promise<Result<null, CommandError>> {
+async toggleFavorite(comicId: number, desired: boolean | null, accountUid: string | null) : Promise<Result<boolean, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("toggle_favorite", { comicId }) };
+    return { status: "ok", data: await TAURI_INVOKE("toggle_favorite", { comicId, desired, accountUid }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

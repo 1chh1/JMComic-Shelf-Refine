@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 桌面外壳：保持原有 naive-ui 提供器与阅读器窗口分流
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watchEffect } from 'vue'
 import AppContent from '../AppContent.vue'
 import ReaderWindow from '../reader/ReaderWindow.vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -8,13 +8,27 @@ import {
   GlobalThemeOverrides,
   NConfigProvider,
   NDialogProvider,
+  NGlobalStyle,
   NMessageProvider,
   NModalProvider,
   NNotificationProvider,
+  darkTheme,
   zhCN,
   zhTW,
 } from 'naive-ui'
 import { locale } from '../i18n.ts'
+import { DESKTOP_DARK_MODE_KEY, useStore } from '../store.ts'
+import './theme.css'
+
+const store = useStore()
+watchEffect(() => document.documentElement.toggleAttribute('data-shelf-dark', store.darkMode))
+
+function onThemeStorage(event: StorageEvent) {
+  if (event.key === DESKTOP_DARK_MODE_KEY || event.key === null) store.loadDarkMode()
+}
+
+onMounted(() => window.addEventListener('storage', onThemeStorage))
+onBeforeUnmount(() => window.removeEventListener('storage', onThemeStorage))
 
 /// naive-ui 自己的文案（分页、日期、空状态等）跟着语言走
 const naiveLocale = computed(() => ({ 'zh-CN': zhCN, 'zh-TW': zhTW })[locale.value])
@@ -51,7 +65,8 @@ const themeOverrides: GlobalThemeOverrides = {
 </script>
 
 <template>
-  <n-config-provider :theme-overrides="themeOverrides" :locale="naiveLocale">
+  <n-config-provider :theme="store.darkMode ? darkTheme : null" :theme-overrides="themeOverrides" :locale="naiveLocale">
+    <n-global-style />
     <n-modal-provider>
       <n-notification-provider placement="bottom-right" :max="3">
         <n-message-provider>

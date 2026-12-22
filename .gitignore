@@ -13,8 +13,7 @@ dist-ssr
 *.local
 
 # Editor directories and files
-.vscode/*
-!.vscode/extensions.json
+.vscode/
 .idea
 .DS_Store
 *.suo
@@ -23,6 +22,80 @@ dist-ssr
 *.sln
 *.sw?
 
-# 临时构建与测试截图
+# Local builds, release assets and test output
 .tmp*
-src/mobile/*.test.mjs.tmp
+*.tmp
+*.bak
+*.pdb
+*.exe
+*.dll
+*.msi
+*.zip
+*.7z
+*.cbz
+*.tsbuildinfo
+*.dmp
+*.map
+/release/
+/artifacts/
+/test-results/
+/playwright-report/
+/coverage/
+/screenshots/
+/docs/desktop-versions.md
+/src-tauri/target/
+/src-tauri/gen/
+/target/
+/.cargo/config.toml
+/.pnpm-store/
+/.cache/
+
+# Private configuration, credentials, signing keys and local environments
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.p12
+*.pfx
+*.key
+*.jks
+*.keystore
+*.mobileprovision
+*.private
+*.local.*
+secrets/
+credentials.json
+auth.json
+config.json
+session.json
+cookies.json
+profiles.json
+api-line.json
+*.pid
+
+# Local Shelf data, WebView profiles, archives and user libraries
+com.slumber999.jmcomic-shelf*/
+EBWebView/
+desktop-library/
+local-classification/
+收藏索引/
+漫画下载/
+漫画导出/
+日志/
+下载任务.json
+导出任务.json
+classification.json
+favorites-index-*.json
+favorites-overview*.json
+favorites-backup*.json
+favorite-groups-backup*.json
+temp-favorites*.json
+comic-tags*.json
+JMComic-收藏总览*.json
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.lock
+!Cargo.lock

@@ -24,6 +24,11 @@ use crate::jm_client::JmClient;
 use crate::responses::{ComicInFavoriteRespData, FavoriteFolderRespData};
 use crate::types::FavoriteSort;
 
+#[cfg(desktop)]
+mod cleanup;
+#[cfg(desktop)]
+pub(crate) use cleanup::check_removed_folders;
+
 /// 翻页并发数：和 get_all_favorite_comics 保持一致
 const PAGE_CONCURRENCY: usize = 5;
 
@@ -84,7 +89,8 @@ pub fn remember_account_uid(folder_list: &[FavoriteFolderRespData]) {
     if let Some(uid) = folder_list
         .iter()
         .map(|folder| folder.uid.as_str())
-        .find(|uid| !uid.is_empty())
+        .find(|uid| uid.parse::<u64>().is_ok_and(|id| id > 0 && id.to_string() == *uid)
+            && folder_list.iter().all(|folder| folder.uid == *uid))
     {
         *ACCOUNT_UID.write() = Some(uid.to_string());
     }
@@ -271,10 +277,14 @@ pub async fn update(
 /// 从该账号所有收藏夹层里删掉这本漫画（本地取消收藏后调用）
 pub async fn remove_comic(app: &AppHandle, comic_id: i64) -> eyre::Result<()> {
     let uid = account_uid(app).await?;
+    remove_comic_for_uid(app, &uid, comic_id).await
+}
+
+pub(crate) async fn remove_comic_for_uid(app: &AppHandle, uid: &str, comic_id: i64) -> eyre::Result<()> {
     // 与 build / update 用同一把锁，避免和它们的「读-改-写」互相覆盖
     let _guard = INDEX_WRITE_LOCK.lock().await;
 
-    let mut index_file = load_index_file(app, &uid);
+    let mut index_file = load_index_file(app, uid);
 
     let mut changed = false;
     for index in index_file.values_mut() {
@@ -291,7 +301,7 @@ pub async fn remove_comic(app: &AppHandle, comic_id: i64) -> eyre::Result<()> {
     if !changed {
         return Ok(());
     }
-    save_index_file(app, &uid, &index_file)
+    save_index_file(app, uid, &index_file)
 }
 
 /// 解析当前账号 uid：缓存 → 收藏夹列表 → 用户信息（一个自建收藏夹都没有时列表是空的）
@@ -370,7 +380,10 @@ fn load_index_file(app: &AppHandle, uid: &str) -> IndexFile {
 fn save_index_file(app: &AppHandle, uid: &str, index_file: &IndexFile) -> eyre::Result<()> {
     let path = index_path(app, uid)?;
     let text = serde_json::to_string_pretty(index_file)?;
-    std::fs::write(&path, text)
+    let mut staged = tempfile::NamedTempFile::new_in(index_dir(app)?)?;
+    std::io::Write::write_all(staged.as_file_mut(), text.as_bytes())?;
+    staged.as_file().sync_all()?;
+    staged.persist(&path)
         .wrap_err_with(|| format!("写入收藏夹索引文件失败: {}", path.display()))?;
     Ok(())
 }

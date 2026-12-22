@@ -6,15 +6,24 @@ import { commands } from './bindings.ts'
 import type { Config } from './bindings.ts'
 import { NAvatar, NButton, NIcon, NTabPane, NTabs, useMessage, useNotification } from 'naive-ui'
 import LoginDialog from './dialogs/LoginDialog.vue'
+import AccountProfilesDialog from './dialogs/AccountProfilesDialog.vue'
 import SearchPane from './panes/SearchPane.vue'
 import ChapterPane from './panes/ChapterPane/ChapterPane.vue'
 import ProgressesPane from './panes/ProgressesPane/ProgressesPane.vue'
 import FavoritePane from './panes/FavoritePane.vue'
+import FavoritesOverviewPane from './panes/FavoritesOverviewPane.vue'
+import TemporaryPane from './panes/TemporaryPane.vue'
+import GalleryPane from './panes/GalleryPane.vue'
+import LocalClassificationPane from './panes/LocalClassificationPane.vue'
+import LocalClassificationDialog from './dialogs/LocalClassificationDialog.vue'
+import { classificationScope, switchClassificationAccount } from './localClassification.ts'
 import AboutDialog from './dialogs/AboutDialog.vue'
 import { PhClockCounterClockwise, PhGearSix, PhInfo, PhUser } from '@phosphor-icons/vue'
 import DownloadedPane from './panes/DownloadedPane/DownloadedPane.vue'
 import { useStore } from './store.ts'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import RankingPane from './panes/RankingPane.vue'
 import CommentsPane from './panes/CommentsPane.vue'
 import WeeklySerialPane from './panes/WeeklySerialPane.vue'
@@ -33,6 +42,21 @@ import { refreshFavoriteFolders } from './favoriteFolders.ts'
 const store = useStore()
 const { t, locale, setLocale } = useI18n()
 
+watch(
+  () => store.userProfile?.uid,
+  (uid) => switchClassificationAccount(uid ?? null),
+  { immediate: true, flush: 'sync' },
+)
+
+const stopClassificationListener = listen<{ accountUid: string; comicIds: number[] }>(
+  'local-classification-favorites-removed',
+  ({ payload }) => {
+    const scope = classificationScope.value
+    if (scope.accountUid === payload.accountUid) scope.onFavoritesRemoved(payload.comicIds)
+  },
+).catch((error: unknown) => console.warn(error))
+onBeforeUnmount(() => void stopClassificationListener.then((stop) => stop?.()))
+
 /// 顶部这排页签按钮的间距：naive-ui 线型页签默认 36px（tabGapSmallLine），这里减掉 1/3 改成 24px
 const mainTabsThemeOverrides = { tabGapSmallLine: '24px' }
 
@@ -45,6 +69,7 @@ const readerShowing = ref<boolean>(false)
 /// 小说阅读浮层：与漫画阅读器并列，跟 store.novelReaderTarget 一起开关
 const novelReaderShowing = ref<boolean>(false)
 const loginDialogShowing = ref<boolean>(false)
+const accountProfilesShowing = ref(false)
 
 // 任何页面把 store.readerTarget 设上就会打开阅读器
 watch(
@@ -147,14 +172,15 @@ let saveTimer: number | undefined
 let lastSavedConfig = ''
 
 async function saveConfigNow() {
+  if (saveTimer !== undefined) window.clearTimeout(saveTimer)
   saveTimer = undefined
   if (store.config === undefined) {
-    return
+    return true
   }
 
   const json = JSON.stringify(store.config)
   if (json === lastSavedConfig) {
-    return
+    return true
   }
   lastSavedConfig = json
 
@@ -163,7 +189,7 @@ async function saveConfigNow() {
     // 保存失败（比如代理地址不合法）时把记录清掉，下次改动还会再试一次
     lastSavedConfig = ''
     showError(result.error)
-    return
+    return false
   }
 
   // 只有"在配置弹窗里改"才提示保存成功：
@@ -171,6 +197,7 @@ async function saveConfigNow() {
   if (settingsDialogShowing.value) {
     message.success(t('app.saveConfigSuccess'))
   }
+  return true
 }
 
 watch(
@@ -274,6 +301,12 @@ onMounted(async () => {
   // 界面语言跟着配置走
   setLocale(config.language)
 
+  void invoke<{ suggestedLogin: boolean }>('get_account_profiles')
+    .then(({ suggestedLogin }) => {
+      if (suggestedLogin && store.userProfile === undefined) loginDialogShowing.value = true
+    })
+    .catch((error: unknown) => console.warn(error))
+
   // 主窗口尺寸跟着配置走
   void getCurrentWindow()
     .onResized(rememberWindowSize)
@@ -317,7 +350,7 @@ onMounted(async () => {
   <div v-else class="h-screen flex flex-col overflow-hidden">
     <!-- 全局工具条 -->
     <div class="flex items-center gap-1 px-2 py-1 shrink-0 border-b border-gray-2">
-      <n-button type="primary" size="small" @click="loginDialogShowing = true">
+      <n-button v-if="store.userProfile === undefined" type="primary" size="small" @click="loginDialogShowing = true">
         <template #icon>
           <n-icon>
             <PhUser />
@@ -366,20 +399,20 @@ onMounted(async () => {
           <HistoryPopover :active="historyPanelShowing" @close="historyPanelShowing = false" />
         </div>
       </div>
-      <div v-if="store.userProfile !== undefined" class="flex items-center gap-1 ml-auto overflow-hidden">
+      <div class="flex items-center gap-1 ml-auto min-w-0">
         <!-- 签到按钮只在「已登录且今天还没签到」时占位，签完（v-if 转 false）整块从布局里移除 -->
-        <n-button v-if="signedToday === false" size="small" :loading="signingIn" @click="signInNow">
+        <n-button v-if="store.userProfile !== undefined && signedToday === false" size="small" :loading="signingIn" @click="signInNow">
           {{ t('sign.button') }}
         </n-button>
-        <n-avatar
-          class="flex-shrink-0"
-          round
-          :size="26"
-          :src="store.userProfile.photo"
-          fallback-src="https://cdn-msp.18comic.vip/templates/frontend/airav/img/title-png/more-ms-jm.webp?v=2" />
-        <span class="text-sm whitespace-nowrap text-ellipsis overflow-hidden" :title="store.userProfile.username">
-          {{ store.userProfile.username }}
-        </span>
+        <n-button
+          size="small"
+          class="min-w-0"
+          :title="t('accountProfiles.title')"
+          :aria-label="t('accountProfiles.title')"
+          @click="accountProfilesShowing = true">
+          <n-avatar v-if="store.userProfile !== undefined" round :size="20" :src="store.userProfile.photo" />
+          <span class="ml-1 max-w-35 truncate">{{ store.userProfile?.username ?? t('accountProfiles.title') }}</span>
+        </n-button>
       </div>
     </div>
 
@@ -406,6 +439,26 @@ onMounted(async () => {
         :key="locale"
         display-directive="show">
         <FavoritePane />
+      </n-tab-pane>
+      <n-tab-pane
+        class="h-full overflow-auto p-0!"
+        name="favorites-overview"
+        :tab="t('overview.title')"
+        display-directive="show:lazy">
+        <FavoritesOverviewPane :active="store.currentTabName === 'favorites-overview'" />
+      </n-tab-pane>
+      <n-tab-pane
+        class="h-full overflow-auto p-0!"
+        name="classification"
+        :tab="t('classification.title')"
+        display-directive="show:lazy">
+        <LocalClassificationPane :key="classificationScope.key" />
+      </n-tab-pane>
+      <n-tab-pane class="h-full overflow-auto p-0!" name="temporary" :tab="t('shelf.temp')" display-directive="show:lazy">
+        <TemporaryPane :active="store.currentTabName === 'temporary' && !store.readerTarget" />
+      </n-tab-pane>
+      <n-tab-pane class="h-full overflow-auto p-0!" name="gallery" :tab="t('shelf.gallery')" display-directive="show:lazy">
+        <GalleryPane :active="store.currentTabName === 'gallery' && !store.readerTarget" />
       </n-tab-pane>
       <n-tab-pane
         class="h-full overflow-auto p-0!"
@@ -475,7 +528,12 @@ onMounted(async () => {
       v-model:showing="novelReaderShowing"
       :target="store.novelReaderTarget" />
     <SettingsDialog v-model:showing="settingsDialogShowing" />
+    <LocalClassificationDialog :key="classificationScope.key" />
     <LoginDialog v-model:showing="loginDialogShowing" />
+    <AccountProfilesDialog
+      v-model:showing="accountProfilesShowing"
+      :save-config="saveConfigNow"
+      @login="loginDialogShowing = true" />
     <AboutDialog v-model:showing="aboutDialogShowing" />
   </div>
 </template>

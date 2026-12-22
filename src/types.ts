@@ -1,8 +1,10 @@
 import { DownloadEvent } from './bindings.ts'
 
-export type CurrentTabName = 'search' | 'favorite' | 'weekly' | 'comments' | 'novel' | 'downloaded' | 'history' | 'chapter'
+export type CurrentTabName = 'search' | 'favorite' | 'favorites-overview' | 'classification' | 'weekly' | 'comments' | 'novel' | 'downloaded' | 'history' | 'chapter' | 'temporary' | 'gallery'
 export type ProgressesPaneTabName = 'uncompleted' | 'completed'
 export type ComicLayout = 'list' | 'grid'
+export type FavoriteGridColumns = 'auto' | 8 | 5
+export type FavoriteListScale = 1 | 1.5 | 2
 /// 网格里漫画的大小档位
 export type GridSize = 'small' | 'medium' | 'large'
 

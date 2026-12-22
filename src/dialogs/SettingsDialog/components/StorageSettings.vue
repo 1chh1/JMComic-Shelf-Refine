@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { showError } from '../../../errors.ts'
 import { commands, FavoritesFolderIndex, StorageEntry, StorageStats } from '../../../bindings.ts'
-import { NButton, NCheckbox, NIcon, NPopconfirm, useMessage } from 'naive-ui'
+import { NButton, NCheckbox, NIcon, NPagination, NPopconfirm, NRadio, NRadioGroup, useMessage } from 'naive-ui'
 import { PhArrowClockwise, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
 import { useI18n } from '../../../i18n.ts'
 import { formatBytes } from '../../../formatBytes.ts'
@@ -11,6 +11,15 @@ const { t } = useI18n()
 const message = useMessage()
 
 const stats = ref<StorageStats>()
+const source = ref('all')
+const page = ref(1)
+const pageSize = 10
+const entries = computed(() => (stats.value?.biggestComics ?? []).filter(
+  (entry) => source.value === 'all' || entry.source === source.value,
+))
+const pageItems = computed(() => entries.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+watch(source, () => { page.value = 1 })
+watch(entries, (items) => { page.value = Math.min(page.value, Math.max(1, Math.ceil(items.length / pageSize))) })
 const loading = ref(false)
 /// 正在清理哪一项（用来显示 loading，同时避免重复点击）
 const cleaning = ref<string>()
@@ -281,10 +290,19 @@ onMounted(() => {
 
       <!-- 占用最大的漫画 -->
       <div class="flex flex-col gap-1 border border-gray-2 rounded p-2">
-        <span class="font-bold text-sm">{{ t('settings.storage.biggestComics', { count: stats.biggestComics.length }) }}</span>
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <span class="font-bold text-sm">{{ t('settings.storage.allComics', { count: entries.length }) }}</span>
+          <n-radio-group v-model:value="source" size="small">
+            <n-radio value="all">{{ t('settings.storage.allSources') }}</n-radio>
+            <n-radio value="DownloadDir">{{ t('settings.download.dir') }}</n-radio>
+            <n-radio value="ExportDir">{{ t('settings.export.dir') }}</n-radio>
+          </n-radio-group>
+        </div>
+        <n-pagination v-if="entries.length > pageSize" v-model:page="page" :page-size="pageSize"
+          :item-count="entries.length" :page-slot="5" size="small" />
         <div
-          v-for="item in stats.biggestComics"
-          :key="item.path"
+          v-for="item in pageItems"
+          :key="item.source + ':' + item.path"
           class="flex items-center gap-2 text-sm">
           <span class="flex-1 truncate" :title="item.name">
             {{ item.name }}

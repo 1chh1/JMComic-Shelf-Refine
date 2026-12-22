@@ -720,26 +720,11 @@ fn handle_request_inner(app: &AppHandle, path: &str) -> tauri::http::Response<Ve
         return not_found("unknown path");
     };
 
-    let state = app.state::<ReaderState>();
-
-    // 先查内存缓存
-    if let Some((bytes, content_type)) = state.page_cache.lock().get(&(token, index)) {
-        return image_response(bytes.to_vec(), content_type);
-    }
-
-    let source = state.chapters.read().get(&token).cloned();
-    let Some(source) = source else {
+    let Some(page) = load_page(app, token, index) else {
         return not_found("chapter not found");
     };
-
-    match source.read_page(app, index) {
-        Ok((bytes, content_type)) => {
-            state
-                .page_cache
-                .lock()
-                .insert((token, index), (bytes.clone(), content_type));
-            image_response(bytes.to_vec(), content_type)
-        }
+    match page {
+        Ok((bytes, content_type)) => image_response(bytes.to_vec(), content_type),
         Err(err) => {
             // 在线阅读取图失败：err_title 当通知标题，message 里是完整报告，
             // 发给前端时会换成一句人话（见 logger::ui_brief）
@@ -749,6 +734,25 @@ fn handle_request_inner(app: &AppHandle, path: &str) -> tauri::http::Response<Ve
             not_found("read page failed")
         }
     }
+}
+
+pub(crate) fn load_page(
+    app: &AppHandle,
+    token: u32,
+    index: usize,
+) -> Option<eyre::Result<(Bytes, &'static str)>> {
+    let state = app.state::<ReaderState>();
+    let key = (token, index);
+    if let Some(page) = state.page_cache.lock().get(&key) {
+        return Some(Ok(page));
+    }
+
+    let source = state.chapters.read().get(&token).cloned()?;
+    let page = source.read_page(app, index);
+    if let Ok(value) = &page {
+        state.page_cache.lock().insert(key, value.clone());
+    }
+    Some(page)
 }
 
 fn content_type_of_format(format: image::ImageFormat) -> &'static str {

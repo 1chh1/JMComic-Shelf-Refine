@@ -59,7 +59,7 @@ fn open_reader_window_platform(app: &AppHandle, target: &ReaderWindowTarget) -> 
     let (width, height) = initial_reader_window_size(app);
 
     WebviewWindowBuilder::new(app, READER_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
-        .title("禁漫书架 · 阅读")
+        .title(crate::account_profiles::window_title(app, " · 阅读"))
         .inner_size(width, height)
         .min_inner_size(420.0, 500.0)
         .build()

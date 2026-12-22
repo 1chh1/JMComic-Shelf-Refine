@@ -685,6 +685,8 @@ impl JmClient {
         username: &str,
         password: &str,
     ) -> eyre::Result<GetUserProfileRespData> {
+        #[cfg(desktop)]
+        let _guard = self.relogin_lock.lock().await;
         let domain = self.api_domain();
         self.login_on_domain(&domain, username, password).await
     }
@@ -700,6 +702,8 @@ impl JmClient {
             "username": username,
             "password": password,
         });
+        #[cfg(desktop)]
+        let previous_avs = self.cookie_store.avs_from_jar(domain);
         // 发送登录请求。这里绕开 jm_request：登录本身就回 401 时不能再触发重登
         let http_resp = self
             .send_on_domain(
@@ -740,8 +744,22 @@ impl JmClient {
         )?;
         user_profile.photo = format!("https://{IMAGE_DOMAIN}/media/users/{}", user_profile.photo);
 
+        #[cfg(desktop)]
+        if let Err(error) = crate::account_profiles::verify_account(&self.app, &user_profile) {
+            self.logout();
+            return Err(error);
+        }
+
         // 优先用响应头里的 AVS，抓不到就从 jar 里捞（Set-Cookie 一定已经进去了）
-        match session_avs.or_else(|| self.cookie_store.avs_from_jar(domain)) {
+        let session_avs = session_avs.or_else(|| {
+            let avs = self.cookie_store.avs_from_jar(domain);
+            #[cfg(desktop)]
+            if avs == previous_avs {
+                return None;
+            }
+            avs
+        });
+        match session_avs {
             Some(avs) => self.cookie_store.set_session(domain, avs),
             None => self.cookie_store.persist(Some(domain)),
         }
@@ -820,6 +838,12 @@ impl JmClient {
             format!("将解密后的data字段解析为GetUserProfileRespData失败: {data}"),
         )?;
         user_profile.photo = format!("https://{IMAGE_DOMAIN}/media/users/{}", user_profile.photo);
+
+        #[cfg(desktop)]
+        if let Err(error) = crate::account_profiles::verify_account(&self.app, &user_profile) {
+            self.logout();
+            return Err(error);
+        }
 
         Ok(user_profile)
     }
@@ -1334,6 +1358,39 @@ impl JmClient {
         .await
     }
 
+    #[cfg(desktop)]
+    pub(crate) async fn favorite_search_tags(&self, uid: &str) -> eyre::Result<Vec<String>> {
+        let domain = self.verified_favorite_line(uid).await?;
+        let data: serde_json::Value = self.favorite_request_on_line(
+            &domain, reqwest::Method::GET, ApiPath::FavoriteTags, None, None,
+        ).await?;
+        let items = data.get("list").or_else(|| data.get("data")).unwrap_or(&data)
+            .as_array().ok_or_eyre("无法识别收藏标签列表")?;
+        let mut names = Vec::new();
+        for item in items {
+            if let Some(name) = item.as_str().or_else(|| item.get("tag")?.as_str()) {
+                let name = name.trim();
+                if !name.is_empty() && !names.iter().any(|existing| existing == name) {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn get_verified_favorite_page(
+        &self,
+        domain: &str,
+        folder_id: i64,
+        page: i64,
+    ) -> eyre::Result<GetFavoriteRespData> {
+        let query = json!({ "page": page, "o": FavoriteSort::FavoriteTime.as_str(), "folder_id": folder_id });
+        self.favorite_request_on_line(
+            domain, reqwest::Method::GET, ApiPath::GetFavoriteFolder, Some(&query), None,
+        ).await
+    }
+
     #[instrument(level = "error", skip_all)]
     pub async fn get_weekly_info(&self) -> eyre::Result<GetWeeklyInfoRespData> {
         self.request_decrypted(
@@ -1413,6 +1470,135 @@ impl JmClient {
         .await
     }
 
+    #[cfg(desktop)]
+    pub(crate) async fn toggle_favorite_for_account(
+        &self,
+        uid: &str,
+        aid: i64,
+        desired: Option<bool>,
+    ) -> eyre::Result<bool> {
+        // 验证账号后沿用同一线路，避免在换线时用另一个账号执行 toggle。
+        let _relogin = self.relogin_lock.lock().await;
+        let domain = self.verified_favorite_line(uid).await?;
+        if let Some(desired) = desired {
+            let current = self.favorite_status_on_line(&domain, aid).await?;
+            if current == desired {
+                if !current {
+                    eyre::ensure!(self.favorite_line_matches(&domain, uid).await, "登录状态已变化，请重试");
+                }
+                return Ok(current);
+            }
+        }
+        let response: ToggleFavoriteRespData = self
+            .favorite_request_on_line(
+                &domain,
+                reqwest::Method::POST,
+                ApiPath::GetFavoriteFolder,
+                None,
+                Some(&json!({ "aid": aid })),
+            )
+            .await?;
+        Ok(response.toggle_type == crate::responses::ToggleType::Add)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn favorite_statuses_for_account(
+        &self,
+        uid: &str,
+        ids: &[i64],
+    ) -> eyre::Result<Vec<(i64, bool)>> {
+        let generation = self.session_generation.load(Ordering::Relaxed);
+        let domain = self.verified_favorite_line(uid).await?;
+        let mut statuses = Vec::new();
+        for batch in ids.chunks(4) {
+            let mut requests = tokio::task::JoinSet::new();
+            for &id in batch {
+                let client = self.clone();
+                let domain = domain.clone();
+                requests.spawn(async move {
+                    client.favorite_status_on_line(&domain, id).await.map(|favorited| (id, favorited))
+                });
+            }
+            while let Some(result) = requests.join_next().await {
+                if let Ok(Ok(status)) = result {
+                    statuses.push(status);
+                }
+            }
+            eyre::ensure!(
+                self.session_generation.load(Ordering::Relaxed) == generation,
+                "登录状态已变化，请重试"
+            );
+        }
+        // 详情接口也允许游客访问。若得到未收藏结果，落盘清理前再确认一次同线路的会话。
+        if statuses.iter().any(|(_, favorited)| !favorited) {
+            eyre::ensure!(
+                self.favorite_line_matches(&domain, uid).await
+                    && self.session_generation.load(Ordering::Relaxed) == generation,
+                "无法确认当前账号的收藏状态，请检查网络或重新登录"
+            );
+        }
+        Ok(statuses)
+    }
+
+    #[cfg(desktop)]
+    async fn favorite_status_on_line(&self, domain: &str, id: i64) -> eyre::Result<bool> {
+        let comic: GetComicRespData = self
+            .favorite_request_on_line(
+                domain,
+                reqwest::Method::GET,
+                ApiPath::GetComic,
+                Some(&json!({ "id": id })),
+                None,
+            )
+            .await?;
+        eyre::ensure!(comic.id == id, "无法确认这本漫画的收藏状态");
+        Ok(comic.is_favorite)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn verified_favorite_line(&self, uid: &str) -> eyre::Result<String> {
+        for domain in lines::api_line_candidates(&self.api_domain()) {
+            if self.favorite_line_matches(&domain, uid).await {
+                return Ok(domain);
+            }
+        }
+        Err(eyre!("无法确认当前账号的收藏状态，请检查网络或重新登录"))
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn favorite_line_matches(&self, domain: &str, uid: &str) -> bool {
+        if !self.cookie_store.has_session(domain) {
+            return false;
+        }
+        let profile = self
+            .favorite_request_on_line::<GetUserProfileRespData>(
+                domain,
+                reqwest::Method::POST,
+                ApiPath::GetUserProfile,
+                None,
+                None,
+            )
+            .await;
+        matches!(profile, Ok(profile) if profile.uid == uid)
+    }
+
+    #[cfg(desktop)]
+    async fn favorite_request_on_line<T: serde::de::DeserializeOwned>(
+        &self,
+        domain: &str,
+        method: reqwest::Method,
+        path: ApiPath,
+        query: Option<&serde_json::Value>,
+        form: Option<&serde_json::Value>,
+    ) -> eyre::Result<T> {
+        let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let (status, body) = self.send_and_read(domain, &method, path, query, form, ts).await?;
+        eyre::ensure!(status == StatusCode::OK, "收藏请求失败（HTTP {status}）");
+        let response: JmResp = serde_json::from_str(&body).wrap_err("收藏请求响应格式无效")?;
+        eyre::ensure!(response.code == 200, "收藏请求失败（{}）", response.code);
+        let data = response.data.as_str().ok_or_eyre("收藏请求返回了空数据")?;
+        serde_json::from_str(&decrypt_data(ts, data)?).wrap_err("无法解析收藏请求的结果")
+    }
 
     #[instrument(level = "error", skip_all, fields(aid = aid, folder_id = folder_id))]
     pub async fn move_favorite_to_folder(&self, aid: i64, folder_id: &str) -> eyre::Result<()> {

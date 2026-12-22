@@ -21,6 +21,8 @@ use crate::reader_window::{
     READER_WINDOW_LABEL,
 };
 
+#[cfg(desktop)]
+mod account_profiles;
 mod android_log;
 mod comic_tags;
 mod commands;
@@ -33,14 +35,22 @@ mod events;
 mod export;
 mod extensions;
 mod favorites_index;
+#[cfg(desktop)]
+mod favorites_overview;
 mod jm_client;
 mod lines;
+#[cfg(desktop)]
+mod local_classification;
+#[cfg(desktop)]
+mod local_shelf;
 mod reader_window;
 mod local_index;
 mod logger;
 mod measure;
 mod quick_reader;
 mod reader;
+#[cfg(desktop)]
+mod reader_upscale;
 mod responses;
 mod session;
 mod storage;
@@ -87,6 +97,15 @@ pub fn run() {
         eprintln!("安装自定义错误处理器失败，继续启动: {err:?}");
         tracing::error!(message = %err, "安装自定义错误处理器失败，继续启动");
     }
+
+    let context = generate_context();
+    #[cfg(desktop)]
+    let (context, account_profile) = {
+        let mut context = context;
+        let Some(profile) = account_profiles::AccountProfile::start(&mut context)
+            .expect("无法初始化桌面账号目录") else { return; };
+        (context, profile)
+    };
 
     let builder = tauri_specta::Builder::<Wry>::new()
         .commands(tauri_specta::collect_commands![
@@ -205,6 +224,26 @@ pub fn run() {
         )
         .expect("Failed to export typescript bindings");
 
+    let invoke_handler = builder.invoke_handler();
+    #[cfg(desktop)]
+    let desktop_handler: fn(tauri::ipc::Invoke<Wry>) -> bool = tauri::generate_handler![
+        get_favorite_tags,
+        local_shelf::local_shelf,
+        favorites_overview::get_favorites_overview,
+        favorites_overview::sync_favorites_overview,
+        favorites_overview::transfer_favorites_overview_file,
+        favorites_overview::fetch_favorites_overview_tags,
+        favorites_overview::queue_favorites_overview_download,
+        account_profiles::get_account_profiles,
+        account_profiles::open_account_profile,
+        local_classification::get_local_classification,
+        local_classification::edit_local_classification,
+        local_classification::check_local_classification_favorite,
+        local_classification::sync_local_classification_favorites,
+        reader_upscale::reader_upscale_available,
+        reader_upscale::upscale_reader_page,
+    ];
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -234,6 +273,7 @@ pub fn run() {
                     .name("comic-proto".to_string())
                     .spawn(move || {
                         let response = covers::handle_cover_request(&app, &path, query.as_deref())
+                            .or_else(|| local_shelf::gallery_response(&app, &path))
                             .unwrap_or_else(|| reader::handle_request(&app, &path));
                         measure::finish(
                             "protocol-handle",
@@ -333,7 +373,30 @@ pub fn run() {
                 export_manager.pause_all_tasks();
             }
         })
-        .invoke_handler(builder.invoke_handler())
+        .invoke_handler(move |invoke| {
+            #[cfg(desktop)]
+            if matches!(
+                invoke.message.command(),
+                "get_account_profiles"
+                    | "get_favorite_tags"
+                    | "local_shelf"
+                    | "get_favorites_overview"
+                    | "sync_favorites_overview"
+                    | "transfer_favorites_overview_file"
+                    | "fetch_favorites_overview_tags"
+                    | "queue_favorites_overview_download"
+                    | "open_account_profile"
+                    | "get_local_classification"
+                    | "edit_local_classification"
+                    | "check_local_classification_favorite"
+                    | "sync_local_classification_favorites"
+                    | "reader_upscale_available"
+                    | "upscale_reader_page"
+            ) {
+                return desktop_handler(invoke);
+            }
+            invoke_handler(invoke)
+        })
         .setup(move |app| {
             builder.mount_events(app);
 
@@ -355,7 +418,9 @@ pub fn run() {
             // 主窗口用上次的尺寸（换网格档位、拉伸窗口时前端会把它写进配置）
             #[cfg(desktop)]
             {
+                app.manage(account_profile);
                 if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_title(&account_profiles::window_title(app.handle(), ""));
                     let (width, height) = {
                         let saved = config.read();
                         (saved.window_width, saved.window_height)
@@ -393,6 +458,8 @@ pub fn run() {
             app.manage(ExportManager::new(app.handle()));
 
             app.manage(ReaderState::default());
+            #[cfg(desktop)]
+            app.manage(reader_upscale::UpscaleState::default());
 
             app.manage(ReaderWindowTargetState::default());
 
@@ -430,8 +497,13 @@ pub fn run() {
             app.state::<DownloadManager>().restore_tasks();
             app.state::<ExportManager>().restore_tasks();
 
+            #[cfg(desktop)]
+            if let Some(window) = app.get_webview_window("main") {
+                app.state::<account_profiles::AccountProfile>().start_focus_listener(window);
+            }
+
             Ok(())
         })
-        .run(generate_context())
+        .run(context)
         .expect("error while running tauri application");
 }

@@ -2,7 +2,7 @@
 import { Comic, commands } from '../../../bindings.ts'
 import { showError } from '../../../errors.ts'
 import { useStore } from '../../../store.ts'
-import { PhBookOpen, PhBookmarkSimple, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
+import { PhBookOpen, PhBookmarkSimple, PhFolderOpen, PhTag, PhTrash } from '@phosphor-icons/vue'
 import IconButton from '../../../components/IconButton.vue'
 import AuthorLinks from '../../../components/AuthorLinks.vue'
 import { computed, ref } from 'vue'
@@ -11,6 +11,7 @@ import { getProgress, progressLabel } from '../../../reader/progress.ts'
 import { localCoverUrl } from '../../../reader/protocol.ts'
 import { ComicLayout } from '../../../types.ts'
 import { useI18n } from '../../../i18n.ts'
+import { openClassificationEditor } from '../../../localClassification.ts'
 
 const store = useStore()
 const { t } = useI18n()
@@ -179,6 +180,12 @@ function onCoverClick(event: MouseEvent) {
 
         <!-- 其余按钮整组靠右，和搜索 / 收藏页的卡片一致 -->
         <div class="ml-auto flex gap-col-2">
+          <IconButton
+            :title="t('classification.editComic')"
+            :aria-label="t('classification.editComic')"
+            @click="(event) => runAction(event, () => openClassificationEditor(comic.id, comic.name, comic.author))">
+            <PhTag :size="20" />
+          </IconButton>
 
           <!-- 右下角：直接阅读（下载目录读图片，导出目录读cbz） -->
           <IconButton

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { showError } from '../errors.ts'
 import { Comic, commands, ReaderComic } from '../bindings.ts'
-import { NButton, NIcon, NSelect, NSlider, SelectProps } from 'naive-ui'
+import { NButton, NDropdown, NIcon, NSelect, NSlider, useMessage, type SelectOption, type SelectProps } from 'naive-ui'
+import { shelf, type Origin, type Rect } from '../desktop/localShelf.ts'
+import CropCopy from '../components/CropCopy.vue'
 import {
   PhCaretDoubleLeft,
   PhCaretDoubleRight,
@@ -11,10 +13,11 @@ import {
   PhChatCircleDots,
   PhX,
 } from '@phosphor-icons/vue'
-import { getProgress, markChapterRead, saveProgress as saveReaderProgress } from './progress.ts'
+import { getProgress, isChapterRead, markChapterRead, saveProgress as saveReaderProgress } from './progress.ts'
 import { recordLocalHistory } from './history.ts'
 import { readerPageUrl } from './protocol.ts'
 import { useReaderWidthRuler } from './readerWidth.ts'
+import { useReaderUpscale } from './useReaderUpscale.ts'
 import { useI18n } from '../i18n.ts'
 import FavoriteButton from '../components/FavoriteButton.vue'
 import LoadingSpinner from '../components/LoadingSpinner.vue'
@@ -52,7 +55,9 @@ const commentTarget = computed<CommentTarget | undefined>(() =>
 let closed = true
 
 const scrollContainer = ref<HTMLElement>()
-// 滚动模式才接管滚轮：翻页模式的滚轮要留给翻页
+const zoom = ref(1)
+const dragging = ref(false)
+let drag: { id: number; x: number; y: number; left: number; top: number } | undefined
 // 预加载的图片对象要留着引用，否则浏览器会立刻回收解码结果
 let preloaded: HTMLImageElement[] = []
 let lastFlipAt = 0
@@ -71,10 +76,25 @@ const loadingChapter = computed(() => opening.value || preparing.value)
 
 const chapterOptions = computed<SelectProps['options']>(() =>
   chapters.value.map((chapter, index) => ({
-    label: t('reader.chapterOption', { index: index + 1, title: chapter.title, pages: chapter.pageCount }),
+    label: chapter.pageCount > 0
+      ? t('reader.chapterOption', { index: index + 1, title: chapter.title, pages: chapter.pageCount })
+      : `${index + 1}. ${chapter.title}`,
     value: index,
   })),
 )
+
+const chapterLabel = (option: SelectOption) => {
+  const index = Number(option.value)
+  const chapter = chapters.value[index]
+  const read = isChapterRead(comicId.value, index)
+  const status = chapter?.downloaded ? 'downloaded' : chapter?.exported ? 'exported' : 'online'
+  return h('span', { class: 'flex items-center gap-2 min-w-0 w-full', title: String(option.label) }, [
+    h('span', { class: 'truncate flex-1', style: read ? { color: '#ff7a00' } : {} }, String(option.label)),
+    h('span', { class: 'text-xs shrink-0 opacity-80' }, [
+      ...(read ? [t('reader.read')] : []), t('reader.' + status),
+    ].join(' · ')),
+  ])
+}
 
 const pageUrls = computed<string[]>(() => {
   const chapter = currentChapter.value
@@ -88,6 +108,43 @@ const pageUrls = computed<string[]>(() => {
 
 const comicId = computed(() => props.comic?.id ?? props.comicId ?? 0)
 const comicTitle = computed(() => props.comic?.name ?? readerComic.value?.title ?? '')
+const author = ref(props.comic?.author?.join('、') ?? '')
+const message = useMessage()
+type PageTarget = Origin & { token: number }
+const menu = ref<{ x: number; y: number; page: PageTarget }>()
+const cropping = ref<PageTarget>()
+const saving = ref(false)
+function target(index: number): PageTarget | undefined {
+  const ch = currentChapter.value
+  if (!ch || loadingChapter.value || !Number.isInteger(index) || index < 0 || index >= ch.pageCount) return
+  return { token: ch.token, comicId: comicId.value, comicTitle: comicTitle.value, chapterId: ch.chapterId,
+    chapterTitle: ch.title, chapterIndex: chapterIndex.value, pageIndex: index }
+}
+function pageMenu(e: MouseEvent) {
+  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-page-index]')
+  if (readingMode.value === 'scroll' && !row) return
+  const page = target(row ? Number(row.dataset.pageIndex) : pageIndex.value)
+  if (page && !saving.value) menu.value = { page, x: e.clientX, y: e.clientY }
+}
+async function pageAction(key: string, page = menu.value?.page, rect?: Rect) {
+  menu.value = undefined
+  if (!page || saving.value) return
+  if (key === 'crop' && !rect) { cropping.value = page; return }
+  saving.value = true
+  try {
+    if (rect) {
+      await shelf.cropPage(page, rect)
+      cropping.value = undefined
+      message.success(t('shelf.copied'))
+    } else if (key === 'save') {
+      if (await shelf.savePage(page)) message.success(t('shelf.saved'))
+    } else {
+      const result = await shelf.collect(page)
+      message.success(t(result.replaced ? 'shelf.replaced' : 'shelf.collected', { n: page.pageIndex + 1 }))
+    }
+  } catch (error) { message.error(String(error)) }
+  finally { saving.value = false }
+}
 const hasMultipleChapters = computed(() => chapters.value.length > 1)
 const prevChapterTitle = computed(() => {
   const chapter = chapters.value[chapterIndex.value - 1]
@@ -127,6 +184,7 @@ async function open() {
   closed = false
   // 每次打开都用上下滑动
   readingMode.value = 'scroll'
+  zoom.value = 1
 
   let result =
     props.comic !== undefined
@@ -162,6 +220,7 @@ async function open() {
     void commands.getComic(comicId.value).then((comicResult) => {
       if (comicResult.status === 'ok') {
         isFavorite.value = comicResult.data.is_favorite
+        author.value = comicResult.data.author?.join('、') ?? ''
       }
     })
   }
@@ -411,7 +470,64 @@ function preloadAround() {
 
 // ---------- 交互 ----------
 
+function stopPan() {
+  drag = undefined
+  dragging.value = false
+}
+
+function startPan(event: PointerEvent) {
+  const container = scrollContainer.value
+  if (container === undefined || zoom.value <= 1 || event.button !== 0 || event.pointerType !== 'mouse'
+    || !(event.target instanceof HTMLElement) || !event.target.closest('[data-zoom-page]')) return
+  event.preventDefault()
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: container.scrollLeft, top: container.scrollTop }
+  dragging.value = true
+  container.setPointerCapture(event.pointerId)
+}
+
+function movePan(event: PointerEvent) {
+  const container = scrollContainer.value
+  if (container === undefined || drag?.id !== event.pointerId) return
+  if (!(event.buttons & 1)) {
+    stopPan()
+    return
+  }
+  container.scrollLeft = drag.left + drag.x - event.clientX
+  container.scrollTop = drag.top + drag.y - event.clientY
+}
+
+async function setZoom(value: number, event?: WheelEvent) {
+  const container = scrollContainer.value
+  if (container === undefined || value === zoom.value) return
+  const viewport = container.getBoundingClientRect()
+  const x = event?.clientX ?? viewport.left + container.clientWidth / 2
+  const y = event?.clientY ?? viewport.top + container.clientHeight / 2
+  const target = event?.target
+  const page = (target instanceof HTMLElement ? target.closest<HTMLElement>('[data-zoom-page]') : null)
+    ?? currentPageElement() ?? container.querySelector<HTMLElement>('[data-zoom-page]')
+  const before = page?.getBoundingClientRect()
+  stopPan()
+  zoom.value = value
+  await nextTick()
+  if (page?.isConnected && before && before.width > 0 && before.height > 0) {
+    const after = page.getBoundingClientRect()
+    container.scrollLeft += after.left + (x - before.left) / before.width * after.width - x
+    container.scrollTop += after.top + (y - before.top) / before.height * after.height - y
+  }
+  syncHandleLeft()
+}
+
 function onWheel(event: WheelEvent) {
+  if (event.ctrlKey) {
+    event.preventDefault()
+    if (!loadingChapter.value && pageCount.value > 0 && event.deltaY !== 0) {
+      const step = event.deltaMode === 0 ? Math.min(0.24, Math.abs(event.deltaY) / 450) : 0.15
+      const value = Math.round(100 * zoom.value * Math.exp(-Math.sign(event.deltaY) * step)) / 100
+      void setZoom(Math.min(4, Math.max(0.5, value)), event)
+    }
+    return
+  }
+  if (zoom.value > 1) return
   if (readingMode.value !== 'paged') {
     return
   }
@@ -470,6 +586,10 @@ function onScroll() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (cropping.value || menu.value) {
+    if (event.key === 'Escape' && !saving.value) { menu.value = undefined; cropping.value = undefined }
+    return
+  }
   if (!showing.value) {
     return
   }
@@ -543,9 +663,33 @@ watch(readerWidth, () => {
 
 /// 每页的加载状态：加载中显示占位，加载成功把高度交给图片，失败保留占位并给出提示
 const pageStates = ref<Record<number, 'loading' | 'ok' | 'failed'>>({})
+const upscalePage = computed(() => {
+  const token = currentChapter.value?.token
+  const index = pageIndex.value
+  if (showing.value && !loadingChapter.value && token !== undefined && pageStates.value[index] === 'ok') {
+    return { token, index }
+  }
+})
+const {
+  available: upscaleAvailable, enabled: upscaleEnabled, working: upscaleWorking, fallback: upscaleFallback,
+  toggle: toggleUpscale, urlFor: upscaledUrl, useOriginal: useOriginalPage,
+} = useReaderUpscale(upscalePage)
 
 function setPageState(index: number, state: 'ok' | 'failed') {
   pageStates.value[index] = state
+}
+
+function pagedImageLoaded(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  if (image.naturalHeight > 0) {
+    image.style.setProperty('--page-ratio', String(image.naturalWidth / image.naturalHeight))
+  }
+  setPageState(pageIndex.value, 'ok')
+  syncHandleLeft()
+}
+
+function onPageError(index: number) {
+  if (!useOriginalPage(currentChapter.value?.token, index)) setPageState(index, 'failed')
 }
 
 // 调整宽度后的重新测量由 useReaderWidthRuler 自己管，这里只管另外两种
@@ -586,7 +730,21 @@ onBeforeUnmount(() => {
 
         <span class="truncate flex-1 font-medium" :title="comicTitle">{{ comicTitle }}</span>
 
+        <n-button size="small" :disabled="loadingChapter || !pageCount" :loading="saving" :title="t('shelf.pageHint')"
+          @click="pageAction('collect', target(pageIndex))">{{ t('shelf.collect') }}</n-button>
         <span v-if="opening" class="text-orange-4 whitespace-nowrap">{{ t('reader.opening') }}</span>
+        <span v-else-if="upscaleWorking || upscaleFallback" class="text-gray-300 whitespace-nowrap" role="status">
+          {{ t(upscaleWorking ? 'reader.upscalePending' : 'reader.upscaleFallback') }}
+        </span>
+        <n-button
+          size="small"
+          :type="upscaleEnabled && upscaleAvailable ? 'primary' : 'default'"
+          :disabled="!upscaleAvailable"
+          :aria-pressed="upscaleEnabled && upscaleAvailable"
+          :title="t(upscaleAvailable ? 'reader.upscaleTitle' : 'reader.upscaleUnavailable')"
+          @click="toggleUpscale">
+          {{ t('reader.upscale') }}
+        </n-button>
         <span class="text-gray-400 whitespace-nowrap">
           {{ pageIndex + 1 }} / {{ pageCount || '…' }}
         </span>
@@ -614,6 +772,10 @@ onBeforeUnmount(() => {
           size="small"
           :value="chapterIndex"
           :options="chapterOptions"
+          :render-label="chapterLabel"
+          :virtual-scroll="true"
+          :reset-menu-on-options-change="true"
+          :consistent-menu-width="true"
           :show-checkmark="false"
           @update:value="goToChapter($event)" />
 
@@ -658,7 +820,10 @@ onBeforeUnmount(() => {
           </template>
         </n-button>
 
-        <FavoriteButton :comic-id="comicId" :is-favorite="isFavorite" variant="button" />
+        <FavoriteButton :comic-id="comicId" :comic-title="comicTitle" :comic-author="author" :is-favorite="isFavorite" variant="button" />
+        <n-button size="small" :title="t('reader.zoomHint')" @click="setZoom(1)">
+          {{ Math.round(zoom * 100) }}%
+        </n-button>
       </div>
     </div>
 
@@ -683,14 +848,27 @@ onBeforeUnmount(() => {
         @pointerdown="startWidthDrag" />
     </div>
     <!-- 阅读区：外层只负责给把手定位，本身不滚动 -->
-    <div class="relative flex-1 min-h-0 flex flex-col">
+    <div class="reader-viewport relative flex-1 min-h-0 flex flex-col">
+    <n-dropdown v-if="menu" trigger="manual" :show="true" :x="menu.x" :y="menu.y"
+      :options="[{ key: 'collect', label: t('shelf.collectPage', { n: menu.page.pageIndex + 1 }) },
+        { key: 'save', label: t('shelf.save') }, { key: 'crop', label: t('shelf.crop') }]"
+      @clickoutside="menu = undefined" @select="(key: string) => pageAction(key)" />
+    <CropCopy v-if="cropping" :url="readerPageUrl(cropping.token, cropping.pageIndex)" :busy="saving"
+      @cancel="cropping = undefined" @save="pageAction('crop', cropping, $event)" />
 
     <div
       ref="scrollContainer"
+      @contextmenu.prevent="pageMenu"
       class="flex-1 overflow-auto bg-white relative"
-      :class="readingMode === 'paged' ? 'flex items-center justify-center' : 'flex flex-col items-center'"
+      :class="{ 'is-zoomed': zoom > 1, 'is-dragging': dragging }"
+      :style="{ '--zoom-width': readerWidth * zoom + 'cqw', '--zoom-height': 100 * zoom + 'cqh' }"
       @wheel="onWheel"
-      @scroll="onScroll">
+      @scroll="onScroll"
+      @pointerdown="startPan"
+      @pointermove="movePan"
+      @pointerup="stopPan"
+      @pointercancel="stopPan"
+      @lostpointercapture="stopPan">
       <div v-if="loadingChapter" class="flex flex-col items-center gap-5 py-20 text-gray-700">
         <span class="text-orange"><loading-spinner :size="14" /></span>
         <span class="text-gray-500">
@@ -702,17 +880,21 @@ onBeforeUnmount(() => {
       <!-- 左右翻页：只渲染当前页 -->
       <template v-else-if="readingMode === 'paged'">
         <!-- 固定按高度自适应：一屏完整显示一页 -->
+        <div class="paged-stage">
         <img
           :key="pageUrls[pageIndex]"
-          :src="pageUrls[pageIndex]"
-          class="block max-h-full max-w-full object-contain"
-          data-content-edge
-          :style="{ maxWidth: readerWidth + '%' }"
+          :src="upscaledUrl(currentChapter?.token, pageIndex) ?? pageUrls[pageIndex]"
+          class="paged-image block object-contain"
+          :data-content-edge="zoom <= 1 ? '' : undefined"
+          data-zoom-page
           :draggable="false"
-          decoding="async" />
+          decoding="async"
+          @load="pagedImageLoaded"
+          @error="onPageError(pageIndex)" />
         <!-- 左右点击区 -->
-        <div class="absolute inset-y-0 left-0 w-1/4 cursor-w-resize" @click="prevPage" />
-        <div class="absolute inset-y-0 right-0 w-1/4 cursor-e-resize" @click="nextPage" />
+        </div>
+        <div v-if="zoom <= 1" class="absolute inset-y-0 left-0 w-1/4 cursor-w-resize" @click="prevPage" />
+        <div v-if="zoom <= 1" class="absolute inset-y-0 right-0 w-1/4 cursor-e-resize" @click="nextPage" />
       </template>
 
       <!-- 上下滑动：全部页 + 原生懒加载 -->
@@ -723,19 +905,20 @@ onBeforeUnmount(() => {
           v-for="(url, index) in pageUrls"
           :key="index"
           :data-page-index="index"
-          data-content-edge
+          :data-content-edge="zoom <= 1 ? '' : undefined"
+          data-zoom-page
           class="mx-auto relative w-full shrink-0"
           :class="pageStates[index] === 'ok' ? '' : 'aspect-square bg-white'"
-          :style="{ width: readerWidth + '%' }">
+          :style="{ width: readerWidth * zoom + '%' }">
           <img
-            :src="url"
+            :src="upscaledUrl(currentChapter?.token, index) ?? url"
             :fetchpriority="index === pageIndex ? 'high' : 'low'"
             class="block w-full h-auto"
             :draggable="false"
             loading="lazy"
             decoding="async"
             @load="setPageState(index, 'ok')"
-            @error="setPageState(index, 'failed')" />
+            @error="onPageError(index)" />
           <div
             v-if="pageStates[index] !== 'ok'"
             class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
@@ -790,6 +973,30 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.reader-viewport {
+  container-type: size;
+}
+.paged-stage {
+  display: flex;
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
+  height: max-content;
+}
+.paged-image {
+  flex: none;
+  width: min(var(--zoom-width), calc(var(--zoom-height) * var(--page-ratio, 1)));
+  height: auto;
+  max-width: var(--zoom-width);
+  max-height: var(--zoom-height);
+  margin: auto;
+}
+.is-zoomed [data-zoom-page] {
+  cursor: grab;
+}
+.is-dragging, .is-dragging [data-zoom-page] {
+  cursor: grabbing;
+}
 img {
   user-select: none;
   -webkit-user-drag: none;

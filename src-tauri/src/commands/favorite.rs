@@ -13,29 +13,71 @@ use crate::favorites_index::{
     self, BuildFavoritesIndexResult, FavoritesFolderIndex, UpdateFavoritesIndexResult,
 };
 use crate::local_index;
-use crate::responses::{FavoriteFolderRespData, ToggleType};
+use crate::responses::FavoriteFolderRespData;
+#[cfg(not(desktop))]
+use crate::responses::ToggleType;
 use crate::types::{ComicInFavorite, FavoriteSort, GetFavoriteResult};
 use crate::utils;
 
 #[tauri::command]
 #[specta::specta]
 #[instrument(level = "error", skip_all, fields(comic_id = comic_id))]
-pub async fn toggle_favorite(app: AppHandle, comic_id: i64) -> CommandResult<()> {
+pub async fn toggle_favorite(
+    app: AppHandle,
+    comic_id: i64,
+    desired: Option<bool>,
+    account_uid: Option<String>,
+) -> CommandResult<bool> {
     let jm_client = app.get_jm_client();
 
-    let resp = jm_client
-        .toggle_favorite_comic(comic_id)
-        .await
-        .map_err(|err| CommandError::from("收藏/取消收藏失败", err))?;
+    #[cfg(desktop)]
+    let mut account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
+    #[cfg(desktop)]
+    let uid = account_uid.as_deref().ok_or_else(|| CommandError::from("收藏/取消收藏失败", eyre!("请先登录")))?;
+    #[cfg(desktop)]
+    {
+        account.require(uid).map_err(|err| CommandError::from("收藏/取消收藏失败", err))?;
+        account.changed();
+    }
+    #[cfg(desktop)]
+    let result = jm_client.toggle_favorite_for_account(uid, comic_id, desired).await;
+    #[cfg(not(desktop))]
+    let result = {
+        let _ = (desired, account_uid);
+        jm_client.toggle_favorite_comic(comic_id).await.map(|resp| resp.toggle_type == ToggleType::Add)
+    };
+    let favorited = result.map_err(|err| CommandError::from("收藏/取消收藏失败", err))?;
 
     // 取消收藏后本地索引里这本也要删掉；索引更新失败不影响这次取消收藏
-    if resp.toggle_type == ToggleType::Remove {
-        if let Err(err) = favorites_index::remove_comic(&app, comic_id).await {
+    if !favorited {
+        #[cfg(desktop)]
+        if let Err(err) = crate::local_classification::remove_unfavorited(&app, uid, [comic_id].into()).await {
+            tracing::error!(err_title = "取消收藏后清理本地分类失败", message = ?err);
+        }
+
+        #[cfg(desktop)]
+        let removed = favorites_index::remove_comic_for_uid(&app, uid, comic_id).await;
+        #[cfg(not(desktop))]
+        let removed = favorites_index::remove_comic(&app, comic_id).await;
+        if let Err(err) = removed {
             tracing::error!(message = ?err, "取消收藏后删除收藏夹索引失败");
         }
     }
 
-    Ok(())
+    Ok(favorited)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn get_favorite_tags(app: AppHandle, account_uid: String) -> Result<Vec<String>, String> {
+    use crate::local_classification::FAVORITE_ACCOUNT;
+    let fetch = async {
+        FAVORITE_ACCOUNT.lock().await.require(&account_uid)?;
+        let tags = app.get_jm_client().favorite_search_tags(&account_uid).await?;
+        FAVORITE_ACCOUNT.lock().await.require(&account_uid)?;
+        Ok(tags)
+    };
+    fetch.await.map_err(|err: eyre::Report| err.to_string())
 }
 
 #[tauri::command]
@@ -51,6 +93,8 @@ pub async fn get_favorite_folders(app: AppHandle) -> CommandResult<Vec<FavoriteF
 
     // 收藏夹列表里就有账号 uid，顺手记给索引用，省掉一次请求
     favorites_index::remember_account_uid(&favorites.folder_list);
+    #[cfg(desktop)]
+    favorites_index::check_removed_folders(&app, &favorites.folder_list);
 
     Ok(favorites.folder_list)
 }
@@ -93,6 +137,10 @@ pub async fn get_favorite_folder(
         .await
         .map_err(|err| CommandError::from("获取收藏夹失败", err))?;
 
+    #[cfg(desktop)]
+    if page == 1 {
+        favorites_index::check_removed_folders(&app, &get_favorite_resp_data.folder_list);
+    }
     let get_favorite_result = GetFavoriteResult::from_resp_data(&app, get_favorite_resp_data)
         .map_err(|err| CommandError::from("获取收藏夹失败", err))?;
 
@@ -103,6 +151,10 @@ pub async fn get_favorite_folder(
 #[specta::specta]
 #[instrument(level = "error", skip_all)]
 pub async fn sync_favorite_folder(app: AppHandle) -> CommandResult<()> {
+    #[cfg(desktop)]
+    let mut account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
+    #[cfg(desktop)]
+    account.changed();
     let jm_client = app.get_jm_client();
     // 同步收藏夹的方式是随便收藏一个漫画
     // 调用两次toggle是因为要把新收藏的漫画取消收藏

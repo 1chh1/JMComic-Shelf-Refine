@@ -49,19 +49,13 @@ function vueTsxScriptPlugin(): Plugin {
 }
 
 // https://vitejs.dev/config/
-export default defineConfig(async ({ command, mode }) => {
-  // 外壳由构建模式决定：--mode android 切移动端，默认桌面；开发期改用运行时选择器，方便 ?shell=mobile 预览
-  const mobileShell = mode === 'android' || env.JM_SHELL === 'mobile'
-  const shellDir = mobileShell ? 'src/mobile' : 'src/desktop'
-  // 开发期用 src/shell-dev 在运行时二选一，构建产物只包含对应外壳
-  const shellAlias = command === 'serve' && !mobileShell ? 'src/shell-dev' : shellDir
-
+export default defineConfig(() => {
   return {
     plugins: [vueTsxScriptPlugin(), vue(), UnoCSS(), vueJsx(), vueDevTools({ componentInspector: false })],
 
     resolve: {
       alias: {
-        '@shell': configDir(shellAlias),
+        '@shell': configDir('src/desktop'),
       },
     },
 

@@ -163,10 +163,13 @@ impl SessionCookieStore {
         let mut cookies = HashMap::new();
         for domain in &domains {
             if let Ok(url) = Url::parse(&format!("https://{domain}/")) {
-                if let Some(value) = self.jar.cookies(&url) {
-                    if let Ok(text) = value.to_str() {
-                        cookies.insert(domain.clone(), text.to_string());
-                    }
+                #[cfg(desktop)]
+                let text = self.cookies_text(&url);
+                #[cfg(mobile)]
+                let text = self.jar.cookies(&url)
+                    .and_then(|value| value.to_str().ok().map(str::to_owned));
+                if let Some(text) = text {
+                    cookies.insert(domain.clone(), text);
                 }
             }
         }
@@ -189,20 +192,24 @@ impl SessionCookieStore {
         let session_avs = url
             .host_str()
             .and_then(|host| self.sessions.read().get(&session_domain_key(host)).cloned());
-        let Some(avs) = session_avs else {
+        #[cfg(mobile)]
+        if session_avs.is_none() {
             return jar_cookies;
-        };
+        }
 
         let mut parts = jar_cookies
             .map(|text| {
                 text.split("; ")
-                    .filter(|part| !part.starts_with("AVS="))
+                    .filter(|part| !part.split_once('=').is_some_and(|(name, _)| name.eq_ignore_ascii_case("AVS")))
                     .map(str::to_string)
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        parts.push(format!("AVS={avs}"));
-        Some(parts.join("; "))
+        // /login 的 cookie 会先进入 jar。桌面端仅发送通过账号绑定校验的 AVS。
+        if let Some(avs) = session_avs {
+            parts.push(format!("AVS={avs}"));
+        }
+        (!parts.is_empty()).then(|| parts.join("; "))
     }
 }
 
@@ -214,6 +221,25 @@ impl CookieStore for SessionCookieStore {
     fn cookies(&self, url: &Url) -> Option<HeaderValue> {
         HeaderValue::from_str(&self.cookies_text(url)?).ok()
     }
+}
+
+#[cfg(all(test, desktop))]
+#[test]
+fn desktop_sends_only_the_verified_login_cookie() {
+    let store = SessionCookieStore {
+        jar: Jar::default(),
+        sessions: RwLock::default(),
+        app: None,
+    };
+    let domain = "example.com";
+    let url = Url::parse("https://example.com/").unwrap();
+    store.jar.add_cookie_str("AVS=unverified", &url);
+    store.jar.add_cookie_str("language=zh", &url);
+    assert_eq!(store.cookies_text(&url).as_deref(), Some("language=zh"));
+    store.sessions.write().insert(domain.into(), "verified".into());
+    assert_eq!(store.cookies_text(&url).as_deref(), Some("language=zh; AVS=verified"));
+    store.sessions.write().clear();
+    assert_eq!(store.cookies_text(&url).as_deref(), Some("language=zh"));
 }
 
 /// 从 /login 的响应头里取出登录态 AVS；拿不到就返回 None，后面还是走 jar
@@ -242,6 +268,8 @@ enum ApiPath {
     GetChapter,
     GetScrambleId,
     GetFavoriteFolder,
+    #[cfg(desktop)]
+    FavoriteTags,
     GetWeeklyInfo,
     GetWeekly,
     GetSerialization,
@@ -272,6 +300,8 @@ impl ApiPath {
             ApiPath::GetChapter => "/chapter",
             ApiPath::GetScrambleId => "/chapter_view_template",
             ApiPath::GetFavoriteFolder => "/favorite",
+            #[cfg(desktop)]
+            ApiPath::FavoriteTags => "/tags_favorite",
             ApiPath::GetWeeklyInfo => "/week",
             ApiPath::GetWeekly => "/week/filter",
         ApiPath::GetSerialization => "/serialization",

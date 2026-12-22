@@ -5,10 +5,19 @@ import { localeOptions, setLocale, useI18n, type Locale } from '../../../i18n.ts
 import { hideRareTags, setHideRareTags } from '../../../hideRareTags.ts'
 import { historySource, setHistorySource, type HistorySource } from '../../../historySource.ts'
 import { Language } from '../../../bindings.ts'
+import { LOCAL_HISTORY_LIMITS, listLocalHistory, localHistoryLimit, setLocalHistoryLimit } from '../../../reader/history.ts'
 
 const store = useStore()
 const { t } = useI18n()
 const dialog = useDialog()
+
+function onFavoriteColumnsChange(value: string | number) {
+  if (value === 'auto' || value === 8 || value === 5) store.setFavoriteGridColumns(value)
+}
+
+function onFavoriteListScaleChange(value: string | number) {
+  if (value === 1 || value === 1.5 || value === 2) store.setFavoriteListScale(value)
+}
 
 function onHistorySourceChange(value: HistorySource) {
   if (value !== 'local' || historySource.value === 'local') {
@@ -21,6 +30,22 @@ function onHistorySourceChange(value: HistorySource) {
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
     onPositiveClick: () => setHistorySource('local'),
+  })
+}
+
+function changeHistoryLimit(value: string | number) {
+  const limit = Number(value)
+  const removed = listLocalHistory().length - limit
+  if (removed <= 0) {
+    setLocalHistoryLimit(limit)
+    return
+  }
+  dialog.warning({
+    title: t('settings.historyLimit'),
+    content: t('settings.historyTrim', { count: removed, limit }),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: () => setLocalHistoryLimit(limit),
   })
 }
 
@@ -70,6 +95,14 @@ function onScaleChange(value: number) {
       </n-radio-group>
     </div>
 
+    <div class="flex items-center gap-2 mt-4">
+      <span class="font-bold">{{ t('interface.darkMode') }}</span>
+      <n-switch
+        :aria-label="t('interface.darkMode')"
+        :value="store.darkMode"
+        @update:value="store.setDarkMode" />
+    </div>
+
     <span class="font-bold mt-4">{{ t('interface.layout') }}</span>
     <n-radio-group :value="store.comicLayout" @update:value="onLayoutChange">
       <n-radio value="list">{{ t('interface.layoutList') }}</n-radio>
@@ -88,6 +121,24 @@ function onScaleChange(value: number) {
       </n-radio-group>
     </div>
 
+    <div class="flex flex-col mt-3">
+      <span class="font-bold">{{ t('interface.favoriteGridColumns') }}</span>
+      <n-radio-group :value="store.favoriteGridColumns" @update:value="onFavoriteColumnsChange">
+        <n-radio value="auto">{{ t('interface.favoriteGridAuto') }}</n-radio>
+        <n-radio :value="8">{{ t('interface.favoriteGridPerRow', { count: 8 }) }}</n-radio>
+        <n-radio :value="5">{{ t('interface.favoriteGridPerRow', { count: 5 }) }}</n-radio>
+      </n-radio-group>
+    </div>
+
+    <div class="flex flex-col mt-3">
+      <span class="font-bold">{{ t('interface.favoriteListScale') }}</span>
+      <n-radio-group :value="store.favoriteListScale" @update:value="onFavoriteListScaleChange">
+        <n-radio :value="1">{{ t('interface.favoriteListNormal') }}</n-radio>
+        <n-radio :value="1.5">{{ t('interface.times', { value: 1.5 }) }}</n-radio>
+        <n-radio :value="2">{{ t('interface.times', { value: 2 }) }}</n-radio>
+      </n-radio-group>
+    </div>
+
     <div class="flex items-center gap-2 mt-3">
       <span class="font-bold">{{ t('interface.hideRareTags') }}</span>
       <n-switch :value="hideRareTags" @update:value="setHideRareTags" />
@@ -98,6 +149,13 @@ function onScaleChange(value: number) {
       <n-radio-group :value="historySource" @update:value="onHistorySourceChange">
         <n-radio value="official">{{ t('settings.historyOfficial') }}</n-radio>
         <n-radio value="local">{{ t('settings.historyLocal') }}</n-radio>
+      </n-radio-group>
+    </div>
+
+    <div class="flex flex-col mt-3">
+      <span class="font-bold">{{ t('settings.historyLimit') }}</span>
+      <n-radio-group :value="localHistoryLimit" @update:value="changeHistoryLimit">
+        <n-radio v-for="limit in LOCAL_HISTORY_LIMITS" :key="limit" :value="limit">{{ limit }}</n-radio>
       </n-radio-group>
     </div>
 
