@@ -42,6 +42,36 @@ pub struct DownloadTaskRecord {
     /// 漫画下载目录：恢复时从这里读 元数据.json 重建 Comic
     pub comic_download_dir: PathBuf,
     pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<crate::types::DownloadFormat>,
+}
+
+fn recovery_state(state: DownloadTaskState, mobile: bool) -> DownloadTaskState {
+    if mobile && state == DownloadTaskState::Failed {
+        DownloadTaskState::Failed
+    } else {
+        DownloadTaskState::Paused
+    }
+}
+
+// Compare and change under the same watch lock. Delayed UI taps cannot revive completed jobs.
+pub(super) fn transition(
+    sender: &tokio::sync::watch::Sender<DownloadTaskState>,
+    next: DownloadTaskState,
+) -> bool {
+    use DownloadTaskState::*;
+    sender.send_if_modified(|current| {
+        if !matches!(
+            (*current, next),
+            (Pending | Downloading, Paused) | (Paused | Failed, Pending) | (Pending, Downloading)
+        ) {
+            return false;
+        }
+        *current = next;
+        true
+    })
 }
 
 /// 没下完的任务才需要恢复
@@ -51,6 +81,9 @@ fn is_unfinished(state: DownloadTaskState) -> bool {
 
 pub struct DownloadManager {
     pub app: AppHandle,
+    // Public download requests must not inherit a switched account's session.
+    #[cfg(mobile)]
+    pub guest: crate::jm_client::JmClient,
     pub chapter_sem: Arc<Semaphore>,
     pub img_sem: Arc<Semaphore>,
     pub byte_per_sec: Arc<AtomicU64>,
@@ -67,6 +100,8 @@ impl DownloadManager {
 
         let manager = DownloadManager {
             app: app.clone(),
+            #[cfg(mobile)]
+            guest: crate::jm_client::JmClient::new(app.clone()),
             chapter_sem: Arc::new(Semaphore::new(chapter_concurrency)),
             img_sem: Arc::new(Semaphore::new(img_concurrency)),
             byte_per_sec: Arc::new(AtomicU64::new(0)),
@@ -108,6 +143,15 @@ impl DownloadManager {
         }
 
         self.save_tasks();
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub fn enqueue_mobile(&self, comic: Comic, ids: &[i64]) -> eyre::Result<()> {
+        for &id in ids {
+            self.create_download_task_inner(comic.clone(), id)?;
+        }
+        self.save_tasks_inner()
+            .wrap_err("任务已创建，但无法保存队列，请检查剩余空间")
     }
 
     async fn emit_download_speed_loop(app: AppHandle, byte_per_sec: Arc<AtomicU64>) {
@@ -177,21 +221,27 @@ impl DownloadManager {
 
     #[instrument(level = "error", skip_all, fields(chapter_id = chapter_id))]
     pub fn pause_download_task(&self, chapter_id: i64) -> eyre::Result<()> {
-        let tasks = self.download_tasks.read();
-        let Some(task) = tasks.get(&chapter_id) else {
+        let Some(task) = self.download_tasks.read().get(&chapter_id).cloned() else {
             return Err(eyre!("未找到章节ID为`{chapter_id}`的下载任务"));
         };
-        task.set_state(DownloadTaskState::Paused);
+        if !transition(&task.state_sender, DownloadTaskState::Paused) {
+            return Err(eyre!("任务状态已变化，请刷新"));
+        }
+        self.save_tasks_inner()
+            .wrap_err("无法保存任务状态，请检查剩余空间")?;
         Ok(())
     }
 
     #[instrument(level = "error", skip_all, fields(chapter_id = chapter_id))]
     pub fn resume_download_task(&self, chapter_id: i64) -> eyre::Result<()> {
-        let tasks = self.download_tasks.read();
-        let Some(task) = tasks.get(&chapter_id) else {
+        let Some(task) = self.download_tasks.read().get(&chapter_id).cloned() else {
             return Err(eyre!("未找到章节ID为`{chapter_id}`的下载任务"));
         };
-        task.set_state(DownloadTaskState::Pending);
+        if !transition(&task.state_sender, DownloadTaskState::Pending) {
+            return Err(eyre!("任务状态已变化，请刷新"));
+        }
+        self.save_tasks_inner()
+            .wrap_err("无法保存任务状态，请检查剩余空间")?;
         Ok(())
     }
 
@@ -199,6 +249,9 @@ impl DownloadManager {
     /// - delete_files 为 true 时，连这一话已下载的文件夹（临时目录 + 正式目录）一起删掉
     #[instrument(level = "error", skip_all, fields(chapter_id = chapter_id))]
     pub fn delete_download_task(&self, chapter_id: i64, delete_files: bool) -> eyre::Result<()> {
+        if cfg!(mobile) && delete_files {
+            return Err(eyre!("请从本地漫画管理文件"));
+        }
         let task = {
             let mut tasks = self.download_tasks.write();
             let Some(task) = tasks.remove(&chapter_id) else {
@@ -207,11 +260,19 @@ impl DownloadManager {
             task
         };
 
+        #[cfg(mobile)]
+        {
+            task.cancelled.store(true, Ordering::Release);
+            task.delete_sender.send_replace(false);
+            let _ = DownloadEvent::TaskDelete { chapter_id }.emit(&self.app);
+        }
+        #[cfg(desktop)]
         task.delete_sender
             .send(delete_files)
             .wrap_err(format!("通知章节ID为 `{chapter_id}` 的下载任务删除失败"))?;
 
-        self.save_tasks();
+        self.save_tasks_inner()
+            .wrap_err("清除记录未能写入，请检查剩余空间")?;
 
         Ok(())
     }
@@ -222,7 +283,10 @@ impl DownloadManager {
 
         for task in tasks {
             let state = *task.state_sender.borrow();
-            if matches!(state, DownloadTaskState::Pending | DownloadTaskState::Downloading) {
+            if matches!(
+                state,
+                DownloadTaskState::Pending | DownloadTaskState::Downloading
+            ) {
                 task.set_state(DownloadTaskState::Paused);
             }
         }
@@ -242,6 +306,8 @@ impl DownloadManager {
     }
 
     fn save_tasks_inner(&self) -> eyre::Result<()> {
+        static SAVING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        let _guard = SAVING.lock();
         let records: Vec<DownloadTaskRecord> = {
             let tasks = self.download_tasks.read();
             tasks
@@ -256,6 +322,8 @@ impl DownloadManager {
                     downloaded_img_count: task.downloaded_img_count.load(Ordering::Relaxed),
                     total_img_count: task.total_img_count.load(Ordering::Relaxed),
                     comic_download_dir: task.comic.comic_download_dir.clone().unwrap_or_default(),
+                    format: cfg!(mobile).then_some(task.format),
+                    reason: task.reason.lock().clone(),
                     updated_at: SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .map(|duration| duration.as_secs())
@@ -266,6 +334,9 @@ impl DownloadManager {
 
         let tasks_file = self.tasks_file_path()?;
         let json = serde_json::to_string_pretty(&records)?;
+        #[cfg(mobile)]
+        crate::mobile_resources::atomic(&tasks_file, json.as_bytes())?;
+        #[cfg(desktop)]
         std::fs::write(&tasks_file, json)
             .wrap_err(format!("写入 {} 失败", tasks_file.display()))?;
 
@@ -316,15 +387,35 @@ impl DownloadManager {
             };
 
             let chapter_id = record.chapter_id;
+            #[cfg(mobile)]
+            let comic = {
+                let mut comic = comic;
+                if crate::mobile_resources::restore(
+                    &self.app,
+                    &mut comic,
+                    &record.comic_download_dir,
+                    record.comic_id,
+                    chapter_id,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                comic
+            };
             match DownloadTask::new_with_state(
                 self.app.clone(),
                 comic,
                 chapter_id,
-                DownloadTaskState::Paused,
+                recovery_state(record.state, cfg!(mobile)),
                 record.downloaded_img_count,
                 record.total_img_count,
+                record.format,
             ) {
-                Ok(task) => restored.push((chapter_id, task)),
+                Ok(task) => {
+                    *task.reason.lock() = record.reason;
+                    restored.push((chapter_id, task));
+                }
                 Err(err) => {
                     tracing::error!(message = %err, chapter_id, "恢复下载任务失败，已跳过");
                 }
@@ -360,5 +451,34 @@ impl DownloadManager {
             task.emit_download_task_create_event();
             task.emit_download_task_update_event();
         }
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    use DownloadTaskState::*;
+    #[test]
+    fn pause_resume_retry_and_stale_events() {
+        let (tx, _rx) = tokio::sync::watch::channel(Pending);
+        assert!(transition(&tx, Paused));
+        assert!(!transition(&tx, Downloading));
+        assert!(transition(&tx, Pending));
+        assert!(transition(&tx, Downloading));
+        assert!(!transition(&tx, Pending));
+        tx.send_replace(Failed);
+        assert!(transition(&tx, Pending));
+        tx.send_replace(Completed);
+        assert!(!transition(&tx, Paused));
+        assert!(!transition(&tx, Pending));
+        assert!(!is_unfinished(Completed));
+    }
+    #[test]
+    fn legacy_queue_has_no_credentials_and_recovers_suspended() {
+        let old = serde_json::json!({"comicId":42,"chapterId":11,"comicTitle":"A","chapterTitle":"B","state":"Downloading","downloadedImgCount":1,"totalImgCount":3,"comicDownloadDir":"JM-42","updatedAt":123});
+        let parsed: DownloadTaskRecord = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(recovery_state(parsed.state, true), Paused);
+        assert_eq!(recovery_state(Failed, true), Failed);
+        assert_eq!(serde_json::to_value(parsed).unwrap(), old);
     }
 }

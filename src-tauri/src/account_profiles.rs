@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use eyre::{eyre, Context};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::local_classification;
@@ -226,11 +226,31 @@ impl AccountProfile {
     }
 
     pub(crate) fn start_focus_listener(&self, window: tauri::WebviewWindow) {
+        let signal = window
+            .app_handle()
+            .path()
+            .app_data_dir()
+            .ok()
+            .map(|p| p.join("overview-refresh.flag"));
+        let overview = self.shared_data_dir().join(crate::favorites_overview::bookmarks::ARCHIVE);
         let request = self.directory.focus_request(self.id);
         tauri::async_runtime::spawn(async move {
+            // Other account windows may update the shared archive without touching this profile.
+            let modified = || fs::metadata(&overview).and_then(|m| m.modified()).ok();
+            let mut previous = modified();
             let mut interval = tokio::time::interval(Duration::from_millis(250));
             loop {
                 interval.tick().await;
+                let latest = modified();
+                if latest != previous {
+                    previous = latest;
+                    let _ = window.emit("bookmark-sources-changed", ());
+                }
+                if let Some(path) = &signal {
+                    if path.is_file() && fs::remove_file(path).is_ok() {
+                        let _ = window.emit("overview-profile-updated", ());
+                    }
+                }
                 if !request.is_file() {
                     continue;
                 }
@@ -308,6 +328,7 @@ pub(crate) struct ProfileList {
 #[derive(Serialize)]
 struct ProfileView {
     id: Uuid,
+    count: Option<u64>,
     username: String,
     running: bool,
 }
@@ -320,6 +341,9 @@ pub(crate) fn get_account_profiles(
         let registry = state.directory.read()?;
         let suggested_login =
             state.explicit_launch && registry.profile(state.id)?.account.is_none();
+        // Advisory only. Missing or damaged counts must never prevent switching profiles.
+        let counts = crate::favorites_overview::cross::counts(state.shared_data_dir())
+            .unwrap_or_default();
         let profiles = registry
             .profiles
             .iter()
@@ -331,6 +355,7 @@ pub(crate) fn get_account_profiles(
                         .window_lock(profile.id)
                         .map(|lock| ProfileView {
                             id: profile.id,
+                            count: counts.get(&account.uid.to_string()).copied(),
                             username: account.username.clone(),
                             running: lock.is_none(),
                         }),

@@ -28,7 +28,7 @@ const COVER_PREVIEW_KEY = 'view:coverPreview'
 export const COVER_PREVIEW_SCALE_MIN = 2
 export const COVER_PREVIEW_SCALE_MAX = 3
 const COVER_PREVIEW_SCALE_KEY = 'view:coverPreviewScale'
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 
 export const useStore = defineStore('store', () => {
   const config = ref<Config>()
@@ -45,6 +45,12 @@ export const useStore = defineStore('store', () => {
   /// 导出进度：和下载进度并排放在「未完成 / 已完成」两个页签里
   const exportProgresses = ref<Map<string, ExportProgressData>>(new Map())
   const getFavoriteResult = ref<GetFavoriteResult>()
+  // A drawer, reader or context menu can outlive its source card. Publish confirmed
+  // changes independently of component lifetime and only to the matching account.
+  const favoriteChange = ref<{ uid: string; removedId?: number }>()
+  function invalidateFavorites(uid: string | undefined, removedId?: number) {
+    if (uid && userProfile.value?.uid === uid) favoriteChange.value = { uid, removedId }
+  }
   const searchResult = ref<SearchResult>()
   const progressesPaneTabName = ref<ProgressesPaneTabName>('uncompleted')
   // 底部下载/导出抽屉是否展开（程序主动切到某个进度页时会自动展开）
@@ -60,7 +66,7 @@ export const useStore = defineStore('store', () => {
   const getWeeklyResult = ref<GetWeeklyResult>()
   const downloadedComics = ref<Comic[]>([])
   // 阅读器目标：传 comic = 本地优先；只传 comicId = 可以从网络读；chapterIndex 可选（手机端直接定位章节）
-  const readerTarget = ref<{ comic?: Comic; comicId?: number; chapterIndex?: number }>()
+  const readerTarget = ref<{ comic?: Comic; comicId?: number; chapterIndex?: number; offline?: boolean }>()
   /// 正在打开的阅读目标：同一目标在打开过程中反复点只走一次（连点 5 次不再堆命令）
   const openingReaderKeys = reactive(new Set<string>())
   // 小说阅读目标：与 readerTarget 并列的另一套，同一时间只会显示其中一个
@@ -73,6 +79,11 @@ export const useStore = defineStore('store', () => {
   const gridSize = ref<GridSize>('small')
   const favoriteGridColumns = ref<FavoriteGridColumns>('auto')
   const favoriteListScale = ref<FavoriteListScale>(1)
+  const soutuNotified = ref(readPreference('view:soutuNotified') === '1')
+  function acknowledgeSoutu() {
+    soutuNotified.value=true
+    writePreference('view:soutuNotified','1')
+  }
   const darkMode = ref(false)
   /// 网格列宽和主窗口尺寸都跟着它
   const gridItemWidth = computed(() => GRID_ITEM_WIDTHS[gridSize.value])
@@ -81,43 +92,72 @@ export const useStore = defineStore('store', () => {
 
   /// 跳到搜索页搜这个关键词（点作者名用）
   function searchByKeyword(keyword: string) {
+    closeDetail()
     pendingSearch.value = keyword
     currentTabName.value = 'search'
   }
 
   /// 跳到小说页搜这个关键词（点小说的作者名/标签用）
   function searchNovelsByKeyword(keyword: string) {
+    closeDetail()
     pendingNovelSearch.value = keyword
     currentTabName.value = 'novel'
   }
 
-  /// 在「详情」页签看这本漫画：清掉小说，避免两者抢同一个页签
-  function pickComic(comic: Comic) {
-    pickedComic.value = comic
+  // The underlying page stays active and mounted for the entire detail visit.
+  const detailOpen = ref(false)
+  const detailRequest = ref<{ id: number; failed: boolean }>()
+  let revision = 0
+  function closeDetail() {
+    revision++
+    detailOpen.value = false
+    detailRequest.value = undefined
+    pickedComic.value = undefined
     pickedNovel.value = undefined
-    currentTabName.value = 'chapter'
+  }
+  watch([currentTabName, () => userProfile.value?.uid], closeDetail, { flush: 'sync' })
+
+  function beginComicDetail(id: number) {
+    const token = ++revision
+    // Keep the existing pane mounted when refreshing the same comic.
+    if (pickedComic.value?.id !== id) {
+      pickedComic.value = undefined
+      pickedNovel.value = undefined
+      detailRequest.value = { id, failed: false }
+    }
+    detailOpen.value = true
+    return () => token === revision && detailOpen.value
   }
 
-  /// 在「详情」页签看这本小说：只带列表里那本，详情由页签自己去取
+  function pickComic(comic: Comic) {
+    revision++
+    detailRequest.value = undefined
+    pickedComic.value = comic
+    pickedNovel.value = undefined
+    detailOpen.value = true
+  }
+
   function pickNovel(novel: NovelMeta) {
+    revision++
+    detailRequest.value = undefined
     pickedNovel.value = novel
     pickedComic.value = undefined
-    currentTabName.value = 'chapter'
+    detailOpen.value = true
   }
 
   /// 阅读目标的去重键：同一本 + 同一章节算同一个目标
-  function readerKey(target: { comic?: Comic; comicId?: number; chapterIndex?: number }): string {
+  function readerKey(target: { comic?: Comic; comicId?: number; chapterIndex?: number; offline?: boolean }): string {
     return `${target.comic?.id ?? target.comicId ?? 0}:${target.chapterIndex ?? ''}`
   }
 
   /// 这个目标是不是正在打开：卡片 / 详情页的阅读按钮用它显示 spinner 并禁用
-  function isOpeningReader(target: { comic?: Comic; comicId?: number; chapterIndex?: number }): boolean {
+  function isOpeningReader(target: { comic?: Comic; comicId?: number; chapterIndex?: number; offline?: boolean }): boolean {
     return openingReaderKeys.has(readerKey(target))
   }
 
   /// 打开阅读器：设置里开了「阅读器独立窗口」就开新窗口，否则用现在这种内嵌浮层。
   /// chapterIndex 是可选的起始章节（手机端用）；不传时阅读器按原有逻辑恢复进度
-  async function openReader(target: { comic?: Comic; comicId?: number; chapterIndex?: number }) {
+  async function openReader(target: { comic?: Comic; comicId?: number; chapterIndex?: number; offline?: boolean }) {
     const key = readerKey(target)
     // 同一个目标正在打开：直接忽略重复点击（按钮也会被禁用，这里再兜一层）
     if (openingReaderKeys.has(key)) {
@@ -272,6 +312,10 @@ export const useStore = defineStore('store', () => {
     userProfile,
     pickedComic,
     pickedNovel,
+    detailOpen,
+    detailRequest,
+    closeDetail,
+    beginComicDetail,
     pickComic,
     pickNovel,
     currentTabName,
@@ -282,6 +326,8 @@ export const useStore = defineStore('store', () => {
     progresses,
     exportProgresses,
     getFavoriteResult,
+    favoriteChange,
+    invalidateFavorites,
     searchResult,
     progressesPaneTabName,
     progressDrawerExpanded,
@@ -306,6 +352,7 @@ export const useStore = defineStore('store', () => {
     setFavoriteGridColumns,
     favoriteListScale,
     setFavoriteListScale,
+    soutuNotified, acknowledgeSoutu,
     darkMode,
     setDarkMode,
     loadDarkMode,

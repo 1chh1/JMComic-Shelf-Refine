@@ -84,9 +84,9 @@ function clearSearch() {
 </script>
 
 <template>
-  <div class="h-full flex flex-col gap-2 overflow-hidden">
+  <div class="browse-page h-full flex flex-col gap-2 overflow-hidden">
     <!-- 顶部一排：搜索框样式与收藏夹一致 -->
-    <div class="flex items-center gap-2 box-border px-2 pt-2 shrink-0">
+    <div class="browse-tools">
       <n-input
         v-model:value="keyword"
         class="flex-1 min-w-30"
@@ -136,7 +136,7 @@ function clearSearch() {
 
     <template v-else>
       <div
-        class="flex-1 min-h-0 overflow-auto box-border px-2 grid gap-3 content-start"
+        class="flex-1 min-h-0 overflow-auto box-border px-2 browse-grid grid gap-3 content-start"
         style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr))">
         <!-- 卡片本身不能裁剪：grid item 一 overflow-hidden 就丢掉自动最小高度，
              行高会被压到容器高度里（74 本=25 行，每行只剩十几像素），整页封面成细条且滚不动。
@@ -144,9 +144,9 @@ function clearSearch() {
         <div
           v-for="novel in novels"
           :key="novel.id"
-          class="flex flex-col gap-1 cursor-pointer select-none rounded transition-colors hover:bg-gray-1"
+          class="novel-tile flex flex-col gap-1 cursor-pointer select-none"
           @click="store.pickNovel(novel)">
-          <div class="w-full aspect-[3/4] rounded overflow-hidden bg-gray-1">
+          <div class="comic-cover w-full aspect-[3/4]">
             <img
               v-if="(novel.image ?? '') !== ''"
               class="w-full h-full object-cover"
@@ -156,7 +156,7 @@ function clearSearch() {
               referrerpolicy="no-referrer"
               :draggable="false" />
           </div>
-          <span class="line-clamp-2 text-sm" :title="novel.name ?? ''">{{ novel.name }}</span>
+          <span class="comic-title line-clamp-2" :title="novel.name ?? ''">{{ novel.name }}</span>
           <span class="line-clamp-1 text-xs text-gray-500">{{ novel.author }}</span>
           <span class="line-clamp-1 text-xs text-gray-500">
             {{

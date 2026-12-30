@@ -107,7 +107,11 @@ impl DownloadImgTask {
         let url = &self.url;
 
         let index_filename = format!("{:04}", self.index + 1);
-        let download_format = self.app.get_config().read().download_format;
+        let download_format = if cfg!(mobile) {
+            self.download_task.format
+        } else {
+            self.app.get_config().read().download_format
+        };
         let extension = download_format.extension();
 
         let user_format_path = self
@@ -115,7 +119,8 @@ impl DownloadImgTask {
             .join(format!("{index_filename}.{extension}"));
         let gif_path = self.temp_download_dir.join(format!("{index_filename}.gif"));
 
-        if user_format_path.exists() || gif_path.exists() {
+        let usable = |p: &Path| p.is_file() && (cfg!(desktop) || image::open(p).is_ok());
+        if usable(&user_format_path) || usable(&gif_path) {
             self.download_task
                 .downloaded_img_count
                 .fetch_add(1, Ordering::Relaxed);
@@ -129,10 +134,20 @@ impl DownloadImgTask {
         tracing::trace!("开始下载图片");
 
         // 普通下载失败即放弃：只取一次，不重试
-        let (img_data, format) = match fetch_img_data(&self.app, url, 1, Duration::ZERO).await {
+        #[cfg(mobile)]
+        let result = self
+            .app
+            .get_download_manager()
+            .guest
+            .get_img_data_and_format(url)
+            .await;
+        #[cfg(desktop)]
+        let result = fetch_img_data(&self.app, url, 1, Duration::ZERO).await;
+        let (img_data, format) = match result {
             Ok(data) => data,
             Err(err) => {
                 let err_title = "下载图片失败";
+                *self.download_task.reason.lock() = "图片请求失败，请检查网络和线路".into();
                 let message = err.to_message();
                 tracing::error!(err_title, message);
                 return;
@@ -158,6 +173,7 @@ impl DownloadImgTask {
         .await
         {
             let err_title = "保存图片失败";
+            *self.download_task.reason.lock() = "图片处理或写入失败，请检查剩余空间".into();
             let message = err.to_message();
             tracing::error!(err_title, message);
             return;
@@ -270,9 +286,13 @@ pub async fn fetch_img_data(
     retry_times: u32,
     retry_interval: Duration,
 ) -> eyre::Result<(Bytes, ImageFormat)> {
-    fetch_img_with_retry(app, url, retry_times, retry_interval, |img_data, format| {
-        async move { Ok((img_data, format)) }
-    })
+    fetch_img_with_retry(
+        app,
+        url,
+        retry_times,
+        retry_interval,
+        |img_data, format| async move { Ok((img_data, format)) },
+    )
     .await
 }
 
@@ -333,6 +353,9 @@ async fn save_img(
         let _enter = current_span.enter();
         let dst_img_data =
             decode_and_encode_img(&src_img_data, src_format, block_num, download_format)?;
+        #[cfg(mobile)]
+        crate::mobile_resources::atomic(&save_path, &dst_img_data)?;
+        #[cfg(desktop)]
         std::fs::write(&save_path, dst_img_data)
             .wrap_err(format!("保存图片`{}`失败", save_path.display()))?;
         Ok(())

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PhMagnifyingGlass } from '@phosphor-icons/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NButton, NDropdown, NEmpty, NInput, NModal, NPagination, useDialog, useMessage } from 'naive-ui'
 import { useI18n } from '../i18n.ts'
@@ -37,8 +38,9 @@ async function refresh() {
     items.value = data
     page.value = Math.min(page.value, Math.max(1, Math.ceil(filtered.value.length / size)))
     if (selected.value && position.value < 0) close()
-  } catch (error) { message.error(String(error)) }
+  } catch (error) { message.error(String(error)); return false }
 }
+defineExpose({ refresh: () => !busy.value && !selected.value ? refresh() : false })
 useLibraryRefresh(() => props.active, () => { if (!busy.value && !selected.value) void refresh() })
 watch(query, () => { page.value = 1; grid.value?.scrollTo(0, 0) })
 watch(page, () => grid.value?.scrollTo(0, 0))
@@ -133,7 +135,8 @@ function save(item: Photo) {
   void task(async () => { if (await shelf.saveImage(item.id)) message.success(t('shelf.saved')) })
 }
 async function source(item: Photo) {
-  if (await openComicDetail(item.comicId)) close()
+  close()
+  await openComicDetail(item.comicId)
 }
 function label(item: Photo) {
   return (item.chapterTitle || '#' + (item.chapterIndex + 1)) + ' · ' + t('shelf.number', { n: item.pageIndex + 1 })
@@ -141,8 +144,10 @@ function label(item: Photo) {
 </script>
 <template>
   <section class="h-full flex flex-col min-h-0 box-border gap-2 px-3 py-2">
-    <div class="flex items-center gap-2 flex-wrap">
-      <n-input v-model:value="query" size="small" class="flex-1 min-w-40" clearable :placeholder="t('shelf.findImage')" />
+    <div class="resource-tools">
+      <n-input v-model:value="query" size="small" class="flex-1 min-w-40" clearable :placeholder="t('shelf.findImage')">
+        <template #prefix><PhMagnifyingGlass /></template>
+      </n-input>
       <n-button size="small" :disabled="busy" @click="refresh">{{ t('shelf.refresh') }}</n-button>
       <n-dropdown trigger="click" :options="options" @select="backup">
         <n-button size="small" :loading="busy">{{ t('shelf.importGallery') }} ▾</n-button>
@@ -193,11 +198,13 @@ function label(item: Photo) {
   </section>
 </template>
 <style scoped>
-.photos { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:14px; padding:3px; }
+.photos { display:grid; grid-template-columns:repeat(auto-fill,minmax(166px,1fr)); gap:22px 17px; padding:3px; }
 .photo { border:0; padding:0; text-align:left; color:inherit; font:inherit; background:none; min-width:0; cursor:pointer; }
-.photo:hover { color:#ff7a00; }
-.photo img { display:block; width:100%; aspect-ratio:3/4; object-fit:contain; background:#8881; border-radius:6px; }
-.viewer { width:94vw; height:94vh; display:flex; flex-direction:column; background:var(--shelf-surface,#fff); padding:10px; box-sizing:border-box; gap:8px; border-radius:8px; }
+.photo:hover { color:var(--shell-hot); }
+.photo img { display:block; width:100%; aspect-ratio:3/4; object-fit:contain; background:var(--shell-side); border-radius:10px; box-shadow:0 2px 6px #0002; transition:transform .18s; }
+.photo:hover img { transform:translateY(-2px); }
+.photo strong { font-size:15px; margin-top:8px; }
+.viewer { width:94vw; height:94vh; display:flex; flex-direction:column; background:var(--shell-canvas); color:var(--shell-ink); padding:16px; box-sizing:border-box; gap:8px; border-radius:14px; }
 .stage { flex:1; min-height:0; overflow:auto; background:#121315; user-select:none; }
 .stage img { display:block; object-fit:contain; max-width:none; max-height:none; }
 </style>

@@ -29,6 +29,9 @@ use crate::{
 };
 
 pub struct DownloadTask {
+    pub format: crate::types::DownloadFormat,
+    pub cancelled: std::sync::atomic::AtomicBool,
+    pub reason: parking_lot::Mutex<String>,
     pub app: AppHandle,
     pub comic: Arc<Comic>,
     pub chapter_info: Arc<ChapterInfo>,
@@ -49,7 +52,15 @@ impl DownloadTask {
         )
     )]
     pub fn new(app: AppHandle, comic: Comic, chapter_id: i64) -> eyre::Result<Arc<Self>> {
-        Self::new_with_state(app, comic, chapter_id, DownloadTaskState::Pending, 0, 0)
+        Self::new_with_state(
+            app,
+            comic,
+            chapter_id,
+            DownloadTaskState::Pending,
+            0,
+            0,
+            None,
+        )
     }
 
     /// 用指定状态和进度创建任务
@@ -61,6 +72,7 @@ impl DownloadTask {
         state: DownloadTaskState,
         downloaded_img_count: u32,
         total_img_count: u32,
+        format: Option<crate::types::DownloadFormat>,
     ) -> eyre::Result<Arc<Self>> {
         comic
             .ensure_download_dir_fields(&app)
@@ -77,6 +89,9 @@ impl DownloadTask {
         let (delete_sender, _) = watch::channel(false);
 
         let task = Arc::new(Self {
+            format: format.unwrap_or_else(|| app.get_config().read().download_format),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            reason: parking_lot::Mutex::new(String::new()),
             app,
             comic: Arc::new(comic),
             chapter_info: Arc::new(chapter_info),
@@ -103,12 +118,14 @@ impl DownloadTask {
         )
     )]
     async fn process(self: Arc<Self>) {
+        let mut delete_receiver = self.delete_sender.subscribe();
+        if self.cancelled.load(Ordering::Acquire) {
+            return;
+        }
         self.emit_download_task_create_event();
 
         let mut state_receiver = self.state_sender.subscribe();
         state_receiver.mark_changed();
-
-        let mut delete_receiver = self.delete_sender.subscribe();
 
         let mut permit = None;
         let mut download_task_option = None;
@@ -156,6 +173,8 @@ impl DownloadTask {
         self.total_img_count.store(0, Ordering::Relaxed);
         self.downloaded_img_count.store(0, Ordering::Relaxed);
 
+        self.reason.lock().clear();
+        #[cfg(desktop)]
         if let Err(err) = self.comic.save_comic_metadata() {
             let err_title = "保存元数据失败";
             let message = err.to_message();
@@ -168,16 +187,19 @@ impl DownloadTask {
         }
 
         let should_download_cover = self.app.get_config().read().should_download_cover;
-        if should_download_cover {
+        if should_download_cover
+            && !(cfg!(mobile) && self.comic.get_cover_path().is_ok_and(|p| p.exists()))
+        {
             if let Err(err) = self.download_cover().await {
                 let err_title = "下载封面失败";
                 let message = err.to_message();
                 tracing::error!(err_title, message);
 
-                self.set_state(DownloadTaskState::Failed);
-                self.emit_download_task_update_event();
-
-                return;
+                if cfg!(desktop) {
+                    self.set_state(DownloadTaskState::Failed);
+                    self.emit_download_task_update_event();
+                    return;
+                }
             }
         }
 
@@ -193,6 +215,19 @@ impl DownloadTask {
             return;
         };
 
+        #[cfg(mobile)]
+        if let Err(e) = crate::mobile_resources::stage(
+            &temp_download_dir,
+            self.comic.id,
+            chapter_id,
+            urls_with_block_num.len(),
+            self.format.extension(),
+        ) {
+            *self.reason.lock() = format!("无法初始化章节，请检查空间或缓存：{e}");
+            self.set_state(DownloadTaskState::Failed);
+            return;
+        }
+        #[cfg(desktop)]
         self.clean_temp_download_dir(&temp_download_dir);
 
         let mut join_set = JoinSet::new();
@@ -208,7 +243,7 @@ impl DownloadTask {
 
         let downloaded_img_count = self.downloaded_img_count.load(Ordering::Relaxed);
         let total_img_count = self.total_img_count.load(Ordering::Relaxed);
-        if downloaded_img_count != total_img_count {
+        if downloaded_img_count != total_img_count || total_img_count == 0 {
             let err_title = "下载不完整";
             let message =
                 eyre!("总共有`{total_img_count}`张图片，但只下载了`{downloaded_img_count}`张")
@@ -221,8 +256,28 @@ impl DownloadTask {
             return;
         }
 
+        #[cfg(mobile)]
+        {
+            let mut info = self.chapter_info.as_ref().clone();
+            info.chapter_download_dir = Some(temp_download_dir.clone());
+            if self.cancelled.load(Ordering::Acquire) {
+                return;
+            }
+            if !crate::mobile_resources::valid_stage(&temp_download_dir, self.comic.id, chapter_id)
+            {
+                *self.reason.lock() = "章节校验失败，请检查本地缓存".into();
+                self.set_state(DownloadTaskState::Failed);
+                return;
+            }
+            if info.save_chapter_metadata().is_err() {
+                *self.reason.lock() = "保存章节信息失败，请检查存储空间".into();
+                self.set_state(DownloadTaskState::Failed);
+                return;
+            }
+        }
         if let Err(err) = self.rename_temp_download_dir(&temp_download_dir) {
             let err_title = "保存下载目录失败";
+            *self.reason.lock() = err_title.into();
             let message = err.to_message();
             tracing::error!(err_title, message);
 
@@ -232,6 +287,7 @@ impl DownloadTask {
             return;
         }
 
+        #[cfg(desktop)]
         if let Err(err) = self.chapter_info.save_chapter_metadata() {
             let err_title = "保存章节元数据失败";
             let message = err.to_message();
@@ -255,6 +311,14 @@ impl DownloadTask {
         let comic_id = self.comic.id;
         let url = format!("https://cdn-msp3.18comic.vip/media/albums/{comic_id}.jpg");
 
+        #[cfg(mobile)]
+        let (img_data, _format) = self
+            .app
+            .get_download_manager()
+            .guest
+            .get_img_data_and_format(&url)
+            .await?;
+        #[cfg(desktop)]
         let (img_data, _format) = self
             .app
             .get_jm_client()
@@ -262,6 +326,9 @@ impl DownloadTask {
             .await
             .wrap_err(format!("下载图片`{url}`失败"))?;
 
+        #[cfg(mobile)]
+        crate::mobile_resources::atomic(&cover_path, &img_data)?;
+        #[cfg(desktop)]
         std::fs::write(&cover_path, img_data)
             .wrap_err(format!("保存图片`{}`失败", cover_path.display()))?;
 
@@ -286,6 +353,7 @@ impl DownloadTask {
 
         if let Err(err) = std::fs::create_dir_all(&temp_download_dir).map_err(eyre::Report::from) {
             let err_title = "创建临时下载目录失败";
+            *self.reason.lock() = err_title.into();
             let message = err.to_message();
             tracing::error!(err_title, message);
 
@@ -309,6 +377,9 @@ impl DownloadTask {
             .ok_or_eyre("`chapter_download_dir`字段为`None`")?;
 
         if chapter_download_dir.exists() {
+            if cfg!(mobile) {
+                return Err(eyre!("已有章节，拒绝覆盖"));
+            }
             std::fs::remove_dir_all(chapter_download_dir)
                 .wrap_err(format!("删除 `{}` 失败", chapter_download_dir.display()))?;
         }
@@ -324,6 +395,9 @@ impl DownloadTask {
 
     #[instrument(level = "error", skip_all)]
     async fn get_urls_with_block_num(&self, chapter_id: i64) -> Option<Vec<(String, u32)>> {
+        #[cfg(mobile)]
+        let jm_client = self.app.get_download_manager().guest.clone();
+        #[cfg(desktop)]
         let jm_client = self.app.get_jm_client();
 
         let res = tokio::try_join!(
@@ -335,6 +409,7 @@ impl DownloadTask {
             Ok(data) => data,
             Err(err) => {
                 let err_title = "获取图片下载链接失败";
+                *self.reason.lock() = err_title.into();
                 let message = err.to_message();
                 tracing::error!(err_title, message);
 
@@ -345,6 +420,7 @@ impl DownloadTask {
             }
         };
 
+        let expected = chapter_resp_data.images.len();
         let urls_with_block_num: Vec<(String, u32)> = chapter_resp_data
             .images
             .into_iter()
@@ -366,6 +442,11 @@ impl DownloadTask {
 
         tracing::trace!("获取图片链接成功");
 
+        if cfg!(mobile) && (expected == 0 || urls_with_block_num.len() != expected) {
+            *self.reason.lock() = "章节为空或包含不支持的图片，请稍后重试".into();
+            self.set_state(DownloadTaskState::Failed);
+            return None;
+        }
         Some(urls_with_block_num)
     }
 
@@ -432,19 +513,9 @@ impl DownloadTask {
             },
         };
 
-        if *self.state_sender.borrow() != DownloadTaskState::Pending {
-            return;
-        }
-
-        if let Err(err) = self
-            .state_sender
-            .send(DownloadTaskState::Downloading)
-            .map_err(eyre::Report::from)
+        if !super::download_manager::transition(&self.state_sender, DownloadTaskState::Downloading)
         {
-            let err_title = "发送状态`Downloading`失败";
-            let message = err.to_message();
-            tracing::error!(err_title, message);
-            self.set_state(DownloadTaskState::Failed);
+            permit.take();
         }
     }
 
@@ -479,7 +550,9 @@ impl DownloadTask {
     ) {
         let chapter_id = self.chapter_info.chapter_id;
 
-        let _ = DownloadEvent::TaskDelete { chapter_id }.emit(&self.app);
+        if cfg!(desktop) {
+            let _ = DownloadEvent::TaskDelete { chapter_id }.emit(&self.app);
+        }
 
         if permit.is_some() {
             sleep(Duration::from_millis(100)).await;
@@ -542,6 +615,9 @@ impl DownloadTask {
         )
     )]
     pub fn set_state(&self, state: DownloadTaskState) {
+        if state == DownloadTaskState::Failed && self.reason.lock().is_empty() {
+            *self.reason.lock() = "章节不完整，请检查网络或剩余空间".into();
+        }
         self.state_sender.send_replace(state);
 
         // 状态变了就把任务记录写到磁盘，重启后能恢复
@@ -549,6 +625,9 @@ impl DownloadTask {
     }
 
     pub fn emit_download_task_update_event(&self) {
+        if self.cancelled.load(Ordering::Acquire) {
+            return;
+        }
         let _ = DownloadEvent::TaskUpdate {
             chapter_id: self.chapter_info.chapter_id,
             state: *self.state_sender.borrow(),
@@ -559,6 +638,9 @@ impl DownloadTask {
     }
 
     pub fn emit_download_task_create_event(&self) {
+        if self.cancelled.load(Ordering::Acquire) {
+            return;
+        }
         let _ = DownloadEvent::TaskCreate {
             state: *self.state_sender.borrow(),
             comic: Box::new(self.comic.as_ref().clone()),

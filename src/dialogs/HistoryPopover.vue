@@ -186,8 +186,8 @@ async function openLocal(entry: LocalHistoryEntry) {
 
 <template>
   <div class="w-[320px] flex flex-col overflow-hidden rounded bg-white border border-gray-2 hist-panel">
-    <div class="flex items-center gap-2 px-3 h-10 border-b border-gray-2 shrink-0">
-      <span class="text-sm font-medium text-gray-700">{{ t('history.title') }}</span>
+    <div class="flex items-center gap-2 px-4 h-15 border-b border-gray-2 shrink-0">
+      <span class="text-base font-semibold text-gray-700">{{ t('history.title') }}</span>
       <n-button v-if="isLocal" size="tiny" :type="onlyOngoing ? 'primary' : 'default'" @click="onlyOngoing = !onlyOngoing; visibleCount = PAGE_STEP">
         {{ t('history.onlyOngoing') }}
       </n-button>
@@ -254,7 +254,7 @@ async function openLocal(entry: LocalHistoryEntry) {
       {{ t('history.empty') }}
     </div>
 
-    <div v-else-if="isLocal" class="max-h-[420px] flex flex-col gap-0.5 overflow-auto p-1">
+    <div v-else-if="isLocal" class="history-entries min-h-0 flex-1 flex flex-col gap-1 overflow-auto p-3">
       <button
         v-for="entry in shownLocalItems"
         :key="entry.comicId"
@@ -275,7 +275,7 @@ async function openLocal(entry: LocalHistoryEntry) {
     </div>
 
     <!-- 行高固定 48px（封面 36×48），标题/作者各占一行的截断，列表滚动时行距不会跳 -->
-    <div v-else class="max-h-[420px] flex flex-col gap-0.5 overflow-auto p-1">
+    <div v-else class="history-entries min-h-0 flex-1 flex flex-col gap-1 overflow-auto p-3">
       <button
         v-for="item in shownItems"
         :key="item.id"
@@ -300,6 +300,9 @@ async function openLocal(entry: LocalHistoryEntry) {
   </div>
 </template>
 <style scoped>
+.history-entries > button { flex-shrink: 0; border-radius: 9px; padding: 9px; }
+.history-entries img { width: 45px; height: 60px; border-radius: 6px; }
+.history-entries button:hover { background: var(--shell-hover); }
 /* 和 naive-ui 弹层一致的阴影，别用灰底 */
 .hist-calendar {
   padding: 8px 10px 10px;

@@ -1,0 +1,40 @@
+.selection-bar {
+  border-radius: 12px; border: 1px solid var(--shell-edge); background: var(--shell-canvas);
+  box-shadow: var(--shell-shadow); color: var(--shell-ink); padding: 10px 12px; margin: 0 4px 5px;
+}
+.selection-bar strong { color: var(--shell-hot); }
+.browse-page { padding: 4px 6px 0; box-sizing: border-box; color: var(--shell-ink); }
+.browse-page .browse-tools {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex-shrink: 0;
+  padding: 8px; box-sizing: border-box;
+}
+.browse-tools:not(.search-tools) { border-bottom: 1px solid var(--shell-line); margin-bottom: 4px; }
+.browse-tools .n-input { background: var(--shell-side); min-height: 32px; align-items: center; }
+.browse-tools :is(.n-input, .n-button, .n-base-selection), .browse-filters .n-base-selection { border-radius: 8px; }
+.browse-tools .n-button { min-height: 32px; }
+.search-tools .browse-sort { width: clamp(104px, 17%, 180px); }
+.browse-page .search-tools { padding-bottom: 0; }
+.browse-filters .n-select { max-width: 190px; min-width: 0; }
+.browse-tags .n-button { border-radius: 14px; padding: 0 12px; min-height: 24px; }
+.browse-tools .n-tabs .n-tabs-bar { display: none; }
+.browse-tools .n-tabs .n-tabs-nav-scroll-content { border: 0; }
+.browse-tools .n-tabs .n-tabs-tab { border-radius: 8px; padding: 6px 10px; }
+.browse-tools .n-tabs .n-tabs-tab-pad { width: 3px; }
+.browse-tools .n-tabs .n-tabs-tab-active { background: var(--shell-tint); color: var(--shell-hot); font-weight: 600; }
+.browse-grid.grid { column-gap: clamp(8px, 1vw, 17px); row-gap: 22px; padding-block: 10px 18px; }
+.comic-cover { overflow: hidden; border-radius: 9px; background: var(--shell-hover); box-shadow: 0 2px 6px #17182116; }
+.comic-cover > img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .2s; }
+:is(.comic-card,.novel-tile):hover .comic-cover > img { transform: scale(1.045); }
+.comic-title { font-size: 15px; line-height: 1.45; color: var(--shell-ink); font-weight: 600; }
+.comic-title:hover, .novel-tile:hover .comic-title { color: var(--shell-hot); }
+.novel-tile { min-width: 0; color: var(--shell-dim); }
+.novel-tile .comic-title { margin-top: 4px; }
+@media (max-width: 800px) {
+  .browse-page { padding-inline: 0; }
+  .browse-page .browse-tools { gap: 5px; }
+  .browse-tools .n-tabs .n-tabs-tab { padding: 5px 6px; }
+}
+
+.resource-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; padding-bottom: 9px; border-bottom: 1px solid var(--shell-line); }
+.resource-tools > .n-input { border-radius: 9px; background: var(--shell-side); min-height: 32px; align-items: center; }
+.resource-tools > .n-button { border-radius: 8px; min-height: 30px; }

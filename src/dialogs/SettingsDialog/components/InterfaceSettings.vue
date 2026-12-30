@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COVER_PREVIEW_SCALE_MAX, COVER_PREVIEW_SCALE_MIN, useStore } from '../../../store.ts'
-import { NRadio, NRadioGroup, NSlider, NSwitch, useDialog } from 'naive-ui'
+import { useSoutubot } from '../../../search/soutubot'
+import { NButton, NRadio, NRadioGroup, NSlider, NSwitch, useDialog } from 'naive-ui'
 import { localeOptions, setLocale, useI18n, type Locale } from '../../../i18n.ts'
 import { hideRareTags, setHideRareTags } from '../../../hideRareTags.ts'
 import { historySource, setHistorySource, type HistorySource } from '../../../historySource.ts'
@@ -10,6 +11,7 @@ import { LOCAL_HISTORY_LIMITS, listLocalHistory, localHistoryLimit, setLocalHist
 const store = useStore()
 const { t } = useI18n()
 const dialog = useDialog()
+const launchSoutu = useSoutubot()
 
 function onFavoriteColumnsChange(value: string | number) {
   if (value === 'auto' || value === 8 || value === 5) store.setFavoriteGridColumns(value)
@@ -102,12 +104,18 @@ function onScaleChange(value: number) {
         :value="store.darkMode"
         @update:value="store.setDarkMode" />
     </div>
+    <div class="flex items-center flex-wrap gap-2 mt-4">
+      <span class="font-bold">{{ t('soutu.title') }}</span>
+      <n-button size="tiny" quaternary @click="launchSoutu(true)">{{ t('soutu.browser') }} ↗</n-button>
+    </div>
 
-    <span class="font-bold mt-4">{{ t('interface.layout') }}</span>
-    <n-radio-group :value="store.comicLayout" @update:value="onLayoutChange">
-      <n-radio value="list">{{ t('interface.layoutList') }}</n-radio>
-      <n-radio value="grid">{{ t('interface.layoutGrid') }}</n-radio>
-    </n-radio-group>
+    <div class="flex flex-col mt-4">
+      <span class="font-bold">{{ t('interface.layout') }}</span>
+      <n-radio-group :value="store.comicLayout" @update:value="onLayoutChange">
+        <n-radio value="list">{{ t('interface.layoutList') }}</n-radio>
+        <n-radio value="grid">{{ t('interface.layoutGrid') }}</n-radio>
+      </n-radio-group>
+    </div>
 
     <div class="flex flex-col mt-2">
       <span class="font-bold">{{ t('interface.gridSize') }}</span>

@@ -14,8 +14,7 @@ use crate::favorites_index::{
 };
 use crate::local_index;
 use crate::responses::FavoriteFolderRespData;
-#[cfg(not(desktop))]
-use crate::responses::ToggleType;
+
 use crate::types::{ComicInFavorite, FavoriteSort, GetFavoriteResult};
 use crate::utils;
 
@@ -40,13 +39,40 @@ pub async fn toggle_favorite(
         account.changed();
     }
     #[cfg(desktop)]
+    let _guard = crate::favorites_overview::shared_guard(&app)
+        .map_err(|e| CommandError::from("收藏任务繁忙", e))?;
+    #[cfg(desktop)]
+    if desired.is_none() || comic_id <= 0 {
+        return Err(CommandError::from(
+            "收藏操作已停止",
+            eyre!("请明确指定目标状态"),
+        ));
+    }
+    #[cfg(desktop)]
+    crate::favorites_overview::removal::check_pending(&app, uid, comic_id)
+        .await
+        .map_err(|e| CommandError::from("收藏状态待确认", e))?;
+    #[cfg(desktop)]
     let result = jm_client.toggle_favorite_for_account(uid, comic_id, desired).await;
     #[cfg(not(desktop))]
     let result = {
-        let _ = (desired, account_uid);
-        jm_client.toggle_favorite_comic(comic_id).await.map(|resp| resp.toggle_type == ToggleType::Add)
+        let uid = account_uid.as_deref().filter(|v| !v.is_empty()).ok_or_else(|| CommandError::from("请先登录",eyre!("缺少账号")))?;
+        if desired.is_none() || comic_id<=0 { return Err(CommandError::from("收藏操作已停止",eyre!("缺少目标状态"))); }
+        jm_client.toggle_favorite_for_account(uid, comic_id, desired).await
     };
-    let favorited = result.map_err(|err| CommandError::from("收藏/取消收藏失败", err))?;
+    let (favorited, comic) = result.map_err(|err| CommandError::from("收藏/取消收藏失败", err))?;
+    #[cfg(target_os="android")]
+    if let Some(uid)=account_uid.as_deref(){
+        if let Err(e)=crate::favorites_overview::mobile::record(&app,uid,uid,comic_id,favorited.then_some(&comic)){
+            tracing::warn!("移动端总览更新失败: {e}");
+            let _=tauri::Emitter::emit(&app,"mobile-library-failed",());
+        }
+    }
+
+    #[cfg(desktop)]
+    if favorited != comic.is_favorite {
+        crate::favorites_overview::cross::adjust(&app, uid, favorited);
+    }
 
     // 取消收藏后本地索引里这本也要删掉；索引更新失败不影响这次取消收藏
     if !favorited {
@@ -64,6 +90,11 @@ pub async fn toggle_favorite(
         }
     }
 
+    #[cfg(desktop)]
+    if let Err(error) = crate::favorites_overview::record_current(&app, uid, &comic, favorited) {
+        tracing::error!(message=?error,"收藏操作已完成，但更新总览失败，请手动同步");
+    }
+    let _ = tauri::Emitter::emit(&app, "overview-local-changed", ());
     Ok(favorited)
 }
 
@@ -107,6 +138,9 @@ pub async fn move_favorite_to_folder(
     comic_id: i64,
     folder_id: String,
 ) -> CommandResult<()> {
+    #[cfg(desktop)]
+    let _guard = crate::favorites_overview::shared_guard(&app)
+        .map_err(|e| CommandError::from("收藏任务繁忙", e))?;
     let jm_client = app.get_jm_client();
 
     jm_client
@@ -151,25 +185,8 @@ pub async fn get_favorite_folder(
 #[specta::specta]
 #[instrument(level = "error", skip_all)]
 pub async fn sync_favorite_folder(app: AppHandle) -> CommandResult<()> {
-    #[cfg(desktop)]
-    let mut account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
-    #[cfg(desktop)]
-    account.changed();
-    let jm_client = app.get_jm_client();
-    // 同步收藏夹的方式是随便收藏一个漫画
-    // 调用两次toggle是因为要把新收藏的漫画取消收藏
-    let task1 = jm_client.toggle_favorite_comic(468_984);
-    let task2 = jm_client.toggle_favorite_comic(468_984);
-    let (resp1, resp2) =
-        tokio::try_join!(task1, task2).map_err(|err| CommandError::from("同步收藏夹失败", err))?;
-    if resp1.toggle_type == resp2.toggle_type {
-        let toggle_type = resp1.toggle_type;
-        let err_title = "同步收藏夹失败";
-        let err = eyre!("两个请求都是`{toggle_type:?}`操作");
-        return Err(CommandError::from(err_title, err));
-    }
-
-    Ok(())
+    // Refresh is read-only: never toggle a real favorite to invalidate server caches.
+    get_favorite_folders(app).await.map(|_| ())
 }
 
 #[allow(clippy::cast_possible_wrap)]#[tauri::command(async)]
@@ -249,6 +266,9 @@ pub async fn build_favorites_index(
     app: AppHandle,
     folder_id: i64,
 ) -> CommandResult<BuildFavoritesIndexResult> {
+    #[cfg(desktop)]
+    let _guard = crate::favorites_overview::shared_guard(&app)
+        .map_err(|e| CommandError::from("收藏任务繁忙", e))?;
     favorites_index::build(&app, folder_id)
         .await
         .map_err(|err| CommandError::from("建立收藏夹索引失败", err))
@@ -262,6 +282,9 @@ pub async fn update_favorites_index(
     app: AppHandle,
     folder_id: i64,
 ) -> CommandResult<UpdateFavoritesIndexResult> {
+    #[cfg(desktop)]
+    let _guard = crate::favorites_overview::shared_guard(&app)
+        .map_err(|e| CommandError::from("收藏任务繁忙", e))?;
     favorites_index::update(&app, folder_id)
         .await
         .map_err(|err| CommandError::from("更新收藏夹索引失败", err))
@@ -272,6 +295,9 @@ pub async fn update_favorites_index(
 #[specta::specta]
 #[instrument(level = "error", skip_all, fields(comic_id = comic_id))]
 pub async fn remove_from_favorites_index(app: AppHandle, comic_id: i64) -> CommandResult<()> {
+    #[cfg(desktop)]
+    let _guard = crate::favorites_overview::shared_guard(&app)
+        .map_err(|e| CommandError::from("收藏任务繁忙", e))?;
     favorites_index::remove_comic(&app, comic_id)
         .await
         .map_err(|err| CommandError::from("更新收藏夹索引失败", err))

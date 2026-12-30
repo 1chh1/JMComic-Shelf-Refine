@@ -109,6 +109,14 @@ pub async fn get(app: &AppHandle, folder_id: i64) -> Option<FavoritesFolderIndex
     load_index_file(app, &uid).remove(&folder_id.to_string())
 }
 
+/// A bookmark hint must not initiate a profile or folder request.
+#[cfg(desktop)]
+pub(crate) fn bookmark_ids(app: &AppHandle, uid: &str) -> Vec<i64> {
+    load_index_file(app, uid).remove("0").map(|index| {
+        index.comics.into_iter().map(|book| book.id).collect()
+    }).unwrap_or_default()
+}
+
 /// 全量扫描该收藏夹的所有页，整层覆盖写入
 pub async fn build(
     app: &AppHandle,
@@ -304,7 +312,42 @@ pub(crate) async fn remove_comic_for_uid(app: &AppHandle, uid: &str, comic_id: i
     save_index_file(app, uid, &index_file)
 }
 
+#[cfg(desktop)]
+pub(crate) fn prune_profile(dir: &std::path::Path, uid: &str, id: i64) -> eyre::Result<()> {
+    let dir = dir.join("收藏索引");
+    let path = dir.join(format!("favorites-index-{}.json", sanitize_uid(uid)?));
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let mut file: IndexFile = serde_json::from_reader(std::fs::File::open(&path)?)?;
+    let mut changed = false;
+    for index in file.values_mut() {
+        let n = index.comics.len();
+        index.comics.retain(|item| item.id != id);
+        if index.comics.len() != n {
+            index.total = index.comics.len();
+            index.updated_at = now_iso8601();
+            changed = true;
+        }
+    }
+    if changed {
+        let mut stage = tempfile::NamedTempFile::new_in(&dir)?;
+        serde_json::to_writer(stage.as_file_mut(), &file)?;
+        stage.as_file().sync_all()?;
+        stage.persist(path)?;
+    }
+    Ok(())
+}
+
 /// 解析当前账号 uid：缓存 → 收藏夹列表 → 用户信息（一个自建收藏夹都没有时列表是空的）
+#[cfg(target_os="android")]
+async fn account_uid(app: &AppHandle) -> eyre::Result<String> {
+    use tauri::Manager;
+    app.state::<crate::mobile_accounts::Active>().read().0.clone()
+        .ok_or_else(|| eyre::eyre!("未登录"))
+}
+
+#[cfg(not(target_os="android"))]
 async fn account_uid(app: &AppHandle) -> eyre::Result<String> {
     if let Some(uid) = ACCOUNT_UID.read().clone() {
         return Ok(uid);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteMeter from '../components/FavoriteMeter.vue'
 import { ref } from 'vue'
 import { NButton, NModal, NSpin, useMessage } from 'naive-ui'
 import { invoke } from '@tauri-apps/api/core'
@@ -7,7 +8,7 @@ import { useI18n } from '../i18n.ts'
 interface ProfileList {
   currentId: string
   suggestedLogin: boolean
-  profiles: { id: string; username: string; running: boolean }[]
+  profiles: { id: string; username: string; running: boolean; count?: number | null }[]
 }
 
 type ProfileAction = { type: 'add' } | { type: 'open' | 'switch'; id: string }
@@ -63,15 +64,17 @@ async function openAccount(next: ProfileAction) {
     @after-enter="refresh">
     <n-spin :show="loading">
       <div v-if="loadError !== ''" role="alert">{{ t('accountProfiles.loadFailed') }}。{{ loadError }}</div>
-      <div v-else-if="list !== undefined" class="max-h-65vh overflow-auto">
+      <div v-else-if="list !== undefined" class="account-stack max-h-65vh overflow-auto">
         <div v-if="list.profiles.length === 0" class="text-sm opacity-70">{{ t('accountProfiles.empty') }}</div>
-        <div v-for="profile in list.profiles" :key="profile.id" class="flex items-center gap-3 py-2">
+        <div v-for="profile in list.profiles" :key="profile.id" class="account-panel" :class="{ current: profile.id === list.currentId }">
+          <span class="avatar" aria-hidden="true">{{ Array.from(profile.username)[0] }}</span>
           <div class="min-w-0 flex-1">
             <div class="truncate font-medium" :title="profile.username">{{ profile.username }}</div>
             <div v-if="profile.id === list.currentId" class="text-xs opacity-70">{{ t('accountProfiles.current') }}</div>
             <div v-else-if="profile.running" class="text-xs opacity-70">{{ t('accountProfiles.running') }}</div>
           </div>
-          <template v-if="profile.id !== list.currentId">
+          <FavoriteMeter :count="profile.count" />
+          <div class="account-actions" v-if="profile.id !== list.currentId">
             <n-button
               size="small"
               :loading="action?.type === 'switch' && action.id === profile.id"
@@ -86,7 +89,7 @@ async function openAccount(next: ProfileAction) {
               @click="openAccount({ type: 'open', id: profile.id })">
               {{ t(profile.running ? 'accountProfiles.focus' : 'accountProfiles.openWindow') }}
             </n-button>
-          </template>
+          </div>
         </div>
       </div>
     </n-spin>
@@ -95,6 +98,7 @@ async function openAccount(next: ProfileAction) {
         <span v-if="list?.profiles.some((profile) => profile.id !== list?.currentId)" class="text-xs opacity-70">
           {{ t('accountProfiles.switchCloses') }}
         </span>
+        <n-button size="small" :disabled="loading || !!action" @click="refresh">{{ t('common.refresh') }}</n-button>
         <n-button
           class="ml-auto"
           type="primary"
@@ -108,3 +112,13 @@ async function openAccount(next: ProfileAction) {
     </template>
   </n-modal>
 </template>
+
+<style scoped>
+.account-stack { display: grid; gap: 12px; padding-right: 4px; }
+.account-panel { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px; border-radius: 12px;
+  background: var(--shell-side); border: 1px solid var(--shell-line); color: var(--shell-ink); }
+.account-panel.current { border-color: var(--shell-accent); background: var(--shell-tint); }
+.avatar { display: grid; place-items: center; border-radius: 50%; width: 36px; height: 36px; font-weight: 600; color: #435e98; background: #dae6fd; }
+.current .avatar { background: var(--shell-accent); color: white; }
+.account-actions { display: flex; gap: 8px; margin-left: auto; }
+</style>

@@ -126,6 +126,21 @@ pub fn handle_cover_request(
         return Some(image_response(PIXEL_PNG.to_vec(), "image/png"));
     }
 
+    // A local AI query must never fall through to a network fetch.
+    #[cfg(target_os = "android")]
+    if let Some(rest) = path.strip_prefix("/cached-cover/") {
+        let id = rest.parse::<i64>().ok().filter(|n| *n > 0)?;
+        if let Some((bytes, mime)) = COVER_CACHE.lock().get(&(id, 320)) {
+            return Some(image_response(bytes.to_vec(), mime));
+        }
+        return Some(
+            read_thumb_disk(app, id, 320)
+                .map(|bytes| image_response(bytes, "image/jpeg"))
+                .or_else(|| crate::mobile_resources::cover(app, &format!("/offline-cover/{id}")))
+                .unwrap_or_else(|| not_found("no cached cover")),
+        );
+    }
+
     if let Some(rest) = path.strip_prefix("/cover/") {
         let comic_id = rest.parse::<i64>().ok()?;
         let width = thumb_width_of(query);
@@ -333,7 +348,7 @@ fn processed_cover(
 }
 
 /// 缩放到 3:4 的目标宽度，再按 JPEG 78 编码（原图 60~90KB → 约 15~30KB）
-fn resize_cover(bytes: &[u8], width: u32) -> eyre::Result<Vec<u8>> {
+pub(crate) fn resize_cover(bytes: &[u8], width: u32) -> eyre::Result<Vec<u8>> {
     let image = image::load_from_memory(bytes).wrap_err("封面解码失败")?;
     let height = (width * 4).div_ceil(3).max(1);
     let resized = image.resize(width, height, image::imageops::FilterType::Triangle);
@@ -354,6 +369,12 @@ fn thumb_cache_dir(app: &AppHandle) -> Option<PathBuf> {
 /// 缩略图磁盘缓存路径：app_data/cover-cache/{id}-{w}.jpg
 fn thumb_disk_path(app: &AppHandle, comic_id: i64, width: u32) -> Option<PathBuf> {
     Some(thumb_cache_dir(app)?.join(format!("{comic_id}-{width}.jpg")))
+}
+
+pub(crate) fn existing_thumbnail(app:&AppHandle,id:i64) -> Option<Vec<u8>>{
+    if let Some((bytes,_))=COVER_CACHE.lock().get(&(id,320)) {return Some(bytes.to_vec())}
+    let path=app.path().app_data_dir().ok()?.join(THUMB_CACHE_DIR).join(format!("{id}-320.jpg"));
+    std::fs::read(path).ok().filter(|data|data.starts_with(&[0xff,0xd8]) && data.ends_with(&[0xff,0xd9]))
 }
 
 fn read_thumb_disk(app: &AppHandle, comic_id: i64, width: u32) -> Option<Vec<u8>> {

@@ -816,6 +816,14 @@ async openLogFile(path: string) : Promise<Result<LogMetadata[], CommandError>> {
     else return { status: "error", error: e  as any };
 }
 },
+async openSoutubotWindow(browser: boolean) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("open_soutubot_window", { browser }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e as any };
+}
+},
 async openReaderWindow(target: ReaderWindowTarget) : Promise<Result<null, CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_reader_window", { target }) };

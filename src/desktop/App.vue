@@ -19,6 +19,7 @@ import {
 import { locale } from '../i18n.ts'
 import { DESKTOP_DARK_MODE_KEY, useStore } from '../store.ts'
 import './theme.css'
+import './browse.css'
 
 const store = useStore()
 watchEffect(() => document.documentElement.toggleAttribute('data-shelf-dark', store.darkMode))

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrowseLayout from '../components/BrowseLayout.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { GetWeeklyInfoRespData, SearchResult, commands } from '../bindings.ts'
 import { scrollListToTop } from '../listScroll.ts'
@@ -66,9 +67,10 @@ async function getRanking() {
     }
     if (result.status === 'error') {
       showError(result.error)
-      return
+      return false
     }
     rankingResult.value = result.data
+    return true
   } finally {
     if (current === rankingRequestId) {
       rankingLoading.value = false
@@ -106,11 +108,11 @@ const categoryOptions = computed<SelectProps['options']>(() =>
   })),
 )
 
+let weeklyLoad: ReturnType<typeof getWeekly> | undefined
 watch(
   () => [selectedCategoryId.value, currentWeeklyTypeId.value],
   () => {
-    store.getWeeklyResult = undefined
-    getWeekly()
+    weeklyLoad = getWeekly()
   },
 )
 
@@ -126,9 +128,10 @@ async function getWeekly() {
     }
     if (result.status === 'error') {
       showError(result.error)
-      return
+      return false
     }
     store.getWeeklyResult = result.data
+    return true
   } finally {
     if (current === weeklyRequestId) {
       weeklyLoading.value = false
@@ -136,30 +139,40 @@ async function getWeekly() {
   }
 }
 
-onMounted(async () => {
-  getRanking()
+let infoRequest = 0
+async function refreshWeekly() {
+  const ticket = ++infoRequest
 
   const result = await commands.getWeeklyInfo()
+  if (ticket !== infoRequest) return
   if (result.status === 'error') {
     showError(result.error)
-    return
+    return false
   }
 
-  weeklyInfo.value = result.data
-
-  // 接口没给分类/类型时不做默认选中：留空显示，别在空数组上取下标
+  // 线路可能返回空结果。保留上次成功的分类和内容，允许 F5 重试。
+  if (!Array.isArray(result.data?.categories) || !Array.isArray(result.data?.type)) return false
   const firstCategory = result.data.categories[0]
   const lastType = result.data.type[result.data.type.length - 1]
-  if (firstCategory !== undefined && lastType !== undefined) {
-    selectedCategoryId.value = firstCategory.id
-    currentWeeklyTypeId.value = lastType.id
+  if (firstCategory != null && lastType != null) {
+    weeklyInfo.value = result.data
+    const category = result.data.categories.find(item => item.id === selectedCategoryId.value) ?? firstCategory
+    const type = result.data.type.find(item => item.id === currentWeeklyTypeId.value) ?? lastType
+    if (category.id === selectedCategoryId.value && type.id === currentWeeklyTypeId.value) return getWeekly()
+    selectedCategoryId.value = category.id
+    currentWeeklyTypeId.value = type.id
+    await nextTick()
+    return weeklyLoad
   }
-})
+  return false
+}
+onMounted(() => { void getRanking(); void refreshWeekly() })
+defineExpose({ getRanking, refreshWeekly })
 </script>
 
 <template>
-  <div class="h-full flex flex-col">
-    <div class="flex flex-wrap items-center gap-2 box-border px-2 pt-2 shrink-0">
+  <div class="browse-page h-full flex flex-col">
+    <div class="browse-tools flex flex-wrap items-center gap-2 box-border px-2 pt-2 shrink-0">
       <n-tabs class="w-auto" type="line" size="small" v-model:value="currentView">
         <n-tab name="ranking">{{ t('ranking.tabRanking') }}</n-tab>
         <n-tab name="weekly">{{ t('ranking.tabWeekly') }}</n-tab>
@@ -191,6 +204,7 @@ onMounted(async () => {
           </n-tab>
         </n-tabs>
       </template>
+      <BrowseLayout />
     </div>
 
     <div v-if="loading" class="flex flex-col items-center gap-3 py-16 text-orange">
@@ -202,7 +216,7 @@ onMounted(async () => {
       ref="listRef"
       v-if="!loading && currentView === 'ranking' && rankingResult !== undefined"
       class="overflow-auto box-border px-2 pt-2"
-      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'grid gap-2 content-start'"
+      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'browse-grid grid gap-2 content-start'"
       :style="store.comicLayout === 'grid' ? gridStyle : undefined">
       <ComicCard
         v-for="comicInRanking in rankingResult.content"
@@ -234,7 +248,7 @@ onMounted(async () => {
       ref="weeklyListRef"
       v-if="!loading && currentView === 'weekly' && store.getWeeklyResult !== undefined"
       class="overflow-auto box-border px-2 pt-2"
-      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'grid gap-2 content-start'"
+      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'browse-grid grid gap-2 content-start'"
       :style="store.comicLayout === 'grid' ? weeklyGridStyle : undefined">
       <ComicCard
         v-for="comicInWeekly in store.getWeeklyResult.list"

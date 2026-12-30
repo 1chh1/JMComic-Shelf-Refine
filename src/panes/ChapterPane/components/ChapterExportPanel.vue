@@ -109,7 +109,8 @@ async function exportPdf() {
 }
 
 async function exportCbz() {
-  if (store.pickedComic === undefined) {
+  const comic = store.pickedComic
+  if (comic === undefined) {
     return
   }
 
@@ -126,7 +127,7 @@ async function exportCbz() {
   checked.forEach((chapter) => exportingChapterIds.value.add(chapter.chapterId))
 
   if (downloadedIds.length > 0) {
-    const result = await commands.exportCbzChapters(store.pickedComic, downloadedIds)
+    const result = await commands.exportCbzChapters(comic, downloadedIds)
     if (result.status === 'error') {
       console.error(result.error)
       showError(result.error)
@@ -135,7 +136,7 @@ async function exportCbz() {
   }
 
   if (directIds.length > 0) {
-    const result = await commands.exportCbzChaptersWithoutDownload(store.pickedComic, directIds)
+    const result = await commands.exportCbzChaptersWithoutDownload(comic, directIds)
     if (result.status === 'error') {
       console.error(result.error)
       showError(result.error)

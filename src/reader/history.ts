@@ -1,3 +1,4 @@
+import { storedRecords } from './storedRecords.ts'
 import { ref } from 'vue'
 
 /// 本地阅读历史：只记漫画与章节，不记页码
@@ -45,47 +46,24 @@ export function setLocalHistoryLimit(value: number): void {
   trim()
 }
 
-const entries = ref<Record<string, LocalHistoryEntry>>({})
-
-function loadAll(): void {
-  const next: Record<string, LocalHistoryEntry> = {}
-  try {
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index)
-      if (key === null || !key.startsWith(KEY_PREFIX)) {
-        continue
-      }
-      const raw = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<LocalHistoryEntry> | null
-      if (raw === null || typeof raw !== 'object') {
-        continue
-      }
-      const comicId = Number(raw.comicId)
-      if (!Number.isFinite(comicId)) {
-        continue
-      }
-      next[String(comicId)] = {
-        comicId,
-        comicTitle: String(raw.comicTitle ?? ''),
-        chapter: Number(raw.chapter) || 0,
-        chapterTitle: String(raw.chapterTitle ?? ''),
-        totalChapters: Number(raw.totalChapters) || 0,
-        lastAt: Number(raw.lastAt) || 0,
-        firstAt: Number(raw.firstAt) || 0,
-      }
-    }
-  } catch {
-    // 忽略读取失败
+const { items: entries, load: loadAll } = storedRecords<LocalHistoryEntry>(KEY_PREFIX, (raw, id) => {
+  if (!raw || typeof raw !== 'object') return
+  const item = raw as Partial<LocalHistoryEntry>
+  if (Number(item.comicId) !== id) return
+  return {
+    comicId: id, comicTitle: String(item.comicTitle ?? ''), chapter: Number(item.chapter) || 0,
+    chapterTitle: String(item.chapterTitle ?? ''), totalChapters: Number(item.totalChapters) || 0,
+    lastAt: Number(item.lastAt) || 0, firstAt: Number(item.firstAt) || 0,
   }
-  entries.value = next
-}
+})
 
 function trim(): void {
-  const list = Object.values(entries.value).sort((a, b) => b.lastAt - a.lastAt)
+  const list = Object.values(entries).sort((a, b) => b.lastAt - a.lastAt)
   if (list.length <= localHistoryLimit.value) {
     return
   }
   for (const entry of list.slice(localHistoryLimit.value)) {
-    delete entries.value[String(entry.comicId)]
+    delete entries[String(entry.comicId)]
     try {
       localStorage.removeItem(KEY_PREFIX + entry.comicId)
     } catch {
@@ -99,14 +77,14 @@ export function recordLocalHistory(entry: Omit<LocalHistoryEntry, 'lastAt' | 'fi
     return
   }
   const key = String(entry.comicId)
-  const previous = entries.value[key]
+  const previous = entries[key]
   const now = Date.now()
   const next: LocalHistoryEntry = {
     ...entry,
     lastAt: now,
     firstAt: previous?.firstAt ?? now,
   }
-  entries.value = { ...entries.value, [key]: next }
+  entries[key] = next
   trim()
   try {
     localStorage.setItem(KEY_PREFIX + key, JSON.stringify(next))
@@ -125,17 +103,15 @@ export function formatHistoryTime(ms: number): string {
 }
 
 export function listLocalHistory(): LocalHistoryEntry[] {
-  return Object.values(entries.value).sort((a, b) => b.lastAt - a.lastAt)
+  return Object.values(entries).sort((a, b) => b.lastAt - a.lastAt)
 }
 
 export function removeLocalHistory(comicId: number): void {
   const key = String(comicId)
-  if (entries.value[key] === undefined) {
+  if (entries[key] === undefined) {
     return
   }
-  const next = { ...entries.value }
-  delete next[key]
-  entries.value = next
+  delete entries[key]
   try {
     localStorage.removeItem(KEY_PREFIX + key)
   } catch {
@@ -144,26 +120,16 @@ export function removeLocalHistory(comicId: number): void {
 }
 
 export function clearLocalHistory(): void {
-  for (const comicId of Object.keys(entries.value)) {
+  for (const comicId of Object.keys(entries)) {
+    delete entries[comicId]
     try {
       localStorage.removeItem(KEY_PREFIX + comicId)
     } catch {
       // 忽略删除失败
     }
   }
-  entries.value = {}
 }
 
-loadAll()
-let reloadQueued = false
 window.addEventListener('storage', ({ key }) => {
   if (key === null || key === LIMIT_KEY) localHistoryLimit.value = loadLimit()
-  if (key !== null && !key.startsWith(KEY_PREFIX)) return
-  // 批量缩减历史时，其他阅读窗口只需在下一帧重读一次。
-  if (reloadQueued) return
-  reloadQueued = true
-  requestAnimationFrame(() => {
-    reloadQueued = false
-    loadAll()
-  })
 })

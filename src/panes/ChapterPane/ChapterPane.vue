@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { commands } from '../../bindings.ts'
+import { useBookmark } from '../../bookmarks.ts'
 import { useStore } from '../../store.ts'
 import { PhBookOpen, PhChatCircleDots, PhFolderOpen } from '@phosphor-icons/vue'
 import IconButton from '../../components/IconButton.vue'
@@ -23,7 +24,12 @@ import { openComicDetail } from '../../openComicDetail.ts'
 
 export type ChapterPaneMode = 'download' | 'export'
 
+defineProps<{ personal?: { alias: string; description: string; customTags: string[] } }>()
+defineEmits<{ edit: [id: number]; related: [id: number] }>()
 const store = useStore()
+const favorite = ref<InstanceType<typeof FavoriteButton>>()
+const info = ref(true)
+const { state } = useBookmark(() => store.pickedComic?.id ?? 0, () => !!store.pickedComic?.is_favorite)
 const { t } = useI18n()
 const message = useMessage()
 
@@ -125,20 +131,21 @@ async function showComicDownloadDirInFileManager() {
 
 <template>
   <div class="h-full flex flex-col box-border">
-    <!-- 小说详情和漫画共用这个页签：选中的是小说就整页换成小说详情 -->
+    <!-- Both media types share the same overlay. -->
     <novel-detail v-if="store.pickedNovel !== undefined" :novel="store.pickedNovel" />
     <n-empty v-else-if="store.pickedComic === undefined" :description="t('comic.selectComic')" />
     <template v-else>
-      <div class="flex p-2 shrink-0">
+      <div class="detail-book">
         <img
-          class="w-24 mr-4 object-cover"
+          class="detail-cover"
           :src="localCoverUrl(store.pickedComic.id, store.pickedComic.comicDownloadDir)"
           alt=""
           referrerpolicy="no-referrer" />
-        <div class="flex flex-col w-full">
-          <span class="font-bold text-lg line-clamp-2">{{ store.pickedComic.name }}</span>
+        <div class="detail-meta">
+          <span class="font-bold text-lg line-clamp-2">{{ personal?.alias || store.pickedComic.name }}</span>
+          <small v-if="personal?.alias" class="text-gray-500">{{ store.pickedComic.name }}</small>
           <!-- 作者行：收藏作者是纯本地功能，文字按钮跟在作者名后面，不撑高这一行 -->
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <author-links class="text-red" :author="store.pickedComic.author" />
             <favorite-author-button :author="store.pickedComic.author" />
             <!-- 禁漫号：靠右显示，便于复制到浏览器或反馈时引用 -->
@@ -149,8 +156,8 @@ async function showComicDownloadDirInFileManager() {
               JM{{ store.pickedComic.id }}
             </span>
           </div>
-          <span class="text-gray"><tag-links :tags="store.pickedComic.tags" /></span>
-          <div class="flex items-center gap-2 mt-auto">
+          <span class="text-gray detail-tags"><tag-links :tags="store.pickedComic.tags" /></span>
+          <div class="flex flex-wrap items-center gap-2 mt-auto">
             <n-button
               size="small"
               type="primary"
@@ -167,7 +174,7 @@ async function showComicDownloadDirInFileManager() {
               {{ progressText === '' ? t('comic.read') : t('comic.continue') }}
             </n-button>
             <span v-if="progressText !== ''" class="text-xs text-gray-500">{{ progressText }}</span>
-            <FavoriteButton
+            <FavoriteButton ref="favorite"
               :comic-id="store.pickedComic.id"
               :comic-title="store.pickedComic.name"
               :comic-author="store.pickedComic.author.join('、')"
@@ -198,6 +205,41 @@ async function showComicDownloadDirInFileManager() {
         </div>
       </div>
 
+      <div class="detail-actions">
+        <span class="detail-owners" :class="state.color" :title="state.hint">
+          {{ state.color ? t('marks.' + state.color) : t('detail.unknown') }}
+        </span>
+        <n-button size="small" :disabled="favorite?.acting || favorite?.syncing" @click="favorite?.onFavoriteSelect('cross')">
+          {{ t('cross.title') }}
+        </n-button>
+      </div>
+      <div class="detail-tabs">
+        <button type="button" :aria-pressed="info" @click="info = true">{{ t('detail.info') }}</button>
+        <button type="button" :aria-pressed="!info" @click="info = false">{{ t('detail.chapters') }} · {{ store.pickedComic.chapterInfos.length }}</button>
+      </div>
+      <div v-show="info" class="detail-info">
+        <template v-if="personal">
+          <div class="flex items-center justify-between">
+            <strong>{{ t('detail.mine') }}</strong>
+            <n-button size="tiny" text type="primary" @click="$emit('edit', store.pickedComic.id)">{{ t('note.edit') }}</n-button>
+          </div>
+          <p>{{ personal.description || '—' }}</p>
+          <div class="flex flex-wrap gap-1 mb-5"><span v-for="tag in personal.customTags" :key="tag" class="personal-tag">{{ tag }}</span></div>
+        </template>
+        <strong>{{ t('detail.description') }}</strong>
+        <p>{{ store.pickedComic.description || '—' }}</p>
+        <template v-if="store.pickedComic.related_list?.length">
+          <strong>{{ t('detail.related') }}</strong>
+          <div class="related-books">
+            <button v-for="item in store.pickedComic.related_list" type="button" :key="item.id"
+              @click="$emit('related', Number(item.id))">
+              <img :src="localCoverUrl(Number(item.id))" loading="lazy" alt="" />
+              <span class="line-clamp-2">{{ item.name }}</span>
+            </button>
+          </div>
+        </template>
+      </div>
+      <div v-show="!info" class="chapter-panels">
       <ChapterDownloadPanel
         v-if="chapterPaneMode === 'download'"
         class="min-h-0"
@@ -209,6 +251,7 @@ async function showComicDownloadDirInFileManager() {
         v-model:chapter-pane-mode="chapterPaneMode"
         :reload="reloadPickedComic" />
 
+      </div>
       <CommentDrawer
         v-if="commentTarget !== undefined"
         v-model:showing="commentsShowing"
@@ -219,3 +262,27 @@ async function showComicDownloadDirInFileManager() {
   </div>
 </template>
 
+
+<style scoped>
+.detail-book { display: flex; gap: 18px; padding: 9px; flex: none; align-items: flex-start; max-height: 37vh; overflow: auto; }
+.detail-cover { width: 29%; max-width: 184px; aspect-ratio: 3/4; object-fit: cover; border-radius: 9px; box-shadow: var(--shell-shadow); }
+.detail-meta { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 11px; overflow-wrap: anywhere; }
+.detail-tags { font-size: 13px; max-height: 82px; overflow: auto; }
+.detail-actions, .detail-tabs { flex: none; margin: 0 9px; display: flex; align-items: center; gap: 20px; border-bottom: 1px solid var(--shell-line); }
+.detail-actions { justify-content: space-between; padding: 12px 0; }
+.detail-owners { font-size: 13px; color: var(--shell-dim); }
+.detail-owners.orange { color: var(--shell-hot); }
+.detail-owners.blue { color: #3886d9; }
+.detail-owners.purple { color: #a271ea; }
+.detail-tabs button { cursor: pointer; padding: 12px 0; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--shell-dim); font: inherit; }
+.detail-tabs button[aria-pressed=true] { border-color: var(--shell-accent); color: var(--shell-hot); font-weight: 600; }
+.detail-info { padding: 18px 9px; overflow: auto; min-height: 0; }
+.detail-info p { margin: 9px 0 17px; line-height: 1.8; color: var(--shell-dim); white-space: pre-line; overflow-wrap: anywhere; }
+.personal-tag { border-radius: 5px; background: var(--shell-tint); color: var(--shell-hot); font-size: 12px; padding: 2px 7px; }
+.related-books { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; margin-top: 10px; }
+.related-books button { border: 0; background: none; text-align: left; padding: 0; cursor: pointer; align-self: start; color: inherit; }
+.related-books button:hover { color: var(--shell-hot); }
+.related-books img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 7px; }
+.chapter-panels { display: flex; flex-direction: column; flex: 1; min-height: 190px; }
+.chapter-panels :deep(.select-none.pt-2) { flex-wrap: wrap; flex-shrink: 0; }
+</style>

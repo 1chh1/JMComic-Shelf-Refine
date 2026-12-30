@@ -48,6 +48,7 @@ pub(crate) fn check_removed_folders(app: &AppHandle, folders: &[FavoriteFolderRe
 }
 
 async fn check(app: &AppHandle, uid: &str, valid: HashSet<String>) -> eyre::Result<()> {
+    let _guard = crate::favorites_overview::shared_guard(app)?;
     FAVORITE_ACCOUNT.lock().await.require(uid)?;
     let candidates: Vec<_> = load_index_file(app, uid)
         .into_iter()

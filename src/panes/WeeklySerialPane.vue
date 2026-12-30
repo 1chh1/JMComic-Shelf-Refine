@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrowseLayout from '../components/BrowseLayout.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NButton, NPagination, NTab, NTabs } from 'naive-ui'
 import { commands, GetWeeklyResult } from '../bindings.ts'
@@ -39,10 +40,11 @@ async function load() {
     }
     if (response.status === 'error') {
       showError(response.error)
-      failed.value = true
-      return
+      failed.value = !result.value
+      return false
     }
     result.value = response.data
+    return true
   } finally {
     if (current === requestId) {
       loading.value = false
@@ -65,14 +67,15 @@ const pageCount = computed(() => {
   return total <= 0 ? 0 : Math.ceil(total / PAGE_SIZE)
 })
 
+defineExpose({ refresh: load })
 onMounted(() => void load())
 </script>
 
 <template>
-  <div class="h-full min-h-0 flex flex-col overflow-hidden">
+  <div class="browse-page h-full min-h-0 flex flex-col overflow-hidden">
     <!-- 小页签：类型、星期各一组，窗口窄时自动折行（600px 下正好两排）。
          选项与手机搜索页共用 weeklySerial.ts -->
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 box-border px-2 pt-2 shrink-0">
+    <div class="browse-tools flex flex-wrap items-center gap-x-4 gap-y-1 box-border px-2 pt-2 shrink-0">
       <n-tabs
         class="w-auto self-start"
         type="line"
@@ -93,6 +96,7 @@ onMounted(() => void load())
           {{ t(day.labelKey) }}
         </n-tab>
       </n-tabs>
+      <BrowseLayout />
     </div>
 
     <div v-if="loading" class="flex flex-col items-center gap-3 py-16 text-orange">
@@ -113,7 +117,7 @@ onMounted(() => void load())
       v-else
       ref="listRef"
       class="flex-1 min-h-0 overflow-auto box-border px-2 pt-2"
-      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'grid gap-2 content-start'"
+      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'browse-grid grid gap-2 content-start'"
       :style="store.comicLayout === 'grid' ? gridStyle : undefined">
       <ComicCard
         v-for="comic in result?.list ?? []"

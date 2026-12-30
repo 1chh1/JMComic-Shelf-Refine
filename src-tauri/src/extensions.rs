@@ -56,7 +56,10 @@ impl WalkDirEntryExt for walkdir::DirEntry {
 
 pub trait AppHandleExt {
     fn get_config(&self) -> State<'_, RwLock<Config>>;
+    #[cfg(not(target_os="android"))]
     fn get_jm_client(&self) -> State<'_, JmClient>;
+    #[cfg(target_os="android")]
+    fn get_jm_client(&self) -> JmClient;
     fn get_download_manager(&self) -> State<'_, DownloadManager>;
     fn get_export_manager(&self) -> State<'_, ExportManager>;
     fn get_export_lock(&self) -> State<'_, ComicExportLock>;
@@ -66,6 +69,11 @@ impl AppHandleExt for tauri::AppHandle {
     fn get_config(&self) -> State<'_, RwLock<Config>> {
         self.state::<RwLock<Config>>()
     }
+    #[cfg(target_os="android")]
+    fn get_jm_client(&self) -> JmClient {
+        self.state::<crate::mobile_accounts::Active>().read().1.clone()
+    }
+    #[cfg(not(target_os="android"))]
     fn get_jm_client(&self) -> State<'_, JmClient> {
         self.state::<JmClient>()
     }

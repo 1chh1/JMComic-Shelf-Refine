@@ -1,4 +1,5 @@
-//! Desktop-only shared collections. No official favorite mutations or account-library writes.
+//! Device-local shared collections. No official favorite mutations or account-library writes.
+#[cfg(desktop)]
 use crate::{account_profiles::AccountProfile, local_classification::FAVORITE_ACCOUNT};
 use eyre::{ensure, eyre, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 mod books;
 mod gallery;
@@ -45,11 +47,13 @@ fn write_json(path: &Path, data: &impl Serialize) -> Result<()> {
         Ok(())
     })
 }
+#[cfg(desktop)]
 fn root(app: &AppHandle) -> PathBuf {
     app.state::<AccountProfile>()
         .shared_data_dir()
         .join("desktop-library")
 }
+#[cfg(desktop)]
 fn choose(app: &AppHandle, name: &str, ext: &str, save: bool) -> Result<Option<PathBuf>> {
     let dialog = app.dialog().file().add_filter(ext, &[ext]);
     let picked = if save {
@@ -145,6 +149,7 @@ pub(crate) enum Action {
     },
 }
 
+#[cfg(desktop)]
 fn execute(app: &AppHandle, action: Action) -> Result<Value> {
     let dir = root(app);
     fs::create_dir_all(&dir)?;
@@ -156,6 +161,24 @@ fn execute(app: &AppHandle, action: Action) -> Result<Value> {
         | Action::Merge { .. }
         | Action::Export { .. } => books::execute(app, &dir, action),
         _ => gallery::execute(app, &dir.join("gallery"), action),
+    }
+}
+
+#[cfg(mobile)]
+fn root(app: &AppHandle) -> PathBuf {
+    app.path().app_data_dir().expect("app data").join("mobile-library")
+}
+
+#[cfg(mobile)]
+fn execute(app: &AppHandle, action: Action) -> Result<Value> {
+    let dir = root(app);
+    fs::create_dir_all(&dir)?;
+    match action {
+        Action::Books | Action::Add { .. } | Action::Remove { .. } =>
+            books::edit(&dir.join("temp-favorites.json"), action),
+        Action::Gallery | Action::Collect { .. } | Action::DeleteImage { .. } =>
+            gallery::execute(app, &dir.join("gallery"), action),
+        _ => Err(eyre!("移动端不支持此操作")),
     }
 }
 

@@ -4,13 +4,15 @@ import { markAuthReady, setErrorNotifier, showError } from './errors.ts'
 import { listenLogErrors } from './logNotifications.ts'
 import { commands } from './bindings.ts'
 import type { Config } from './bindings.ts'
-import { NAvatar, NButton, NIcon, NTabPane, NTabs, useMessage, useNotification } from 'naive-ui'
+import { useMessage, useNotification } from 'naive-ui'
 import LoginDialog from './dialogs/LoginDialog.vue'
 import AccountProfilesDialog from './dialogs/AccountProfilesDialog.vue'
 import SearchPane from './panes/SearchPane.vue'
-import ChapterPane from './panes/ChapterPane/ChapterPane.vue'
-import ProgressesPane from './panes/ProgressesPane/ProgressesPane.vue'
+import DetailDrawer from './desktop/DetailDrawer.vue'
+import DesktopShell from './desktop/DesktopShell.vue'
+import ShellPage from './desktop/ShellPage.vue'
 import FavoritePane from './panes/FavoritePane.vue'
+import AiPane from './panes/AiPane.vue'
 import FavoritesOverviewPane from './panes/FavoritesOverviewPane.vue'
 import TemporaryPane from './panes/TemporaryPane.vue'
 import GalleryPane from './panes/GalleryPane.vue'
@@ -18,7 +20,6 @@ import LocalClassificationPane from './panes/LocalClassificationPane.vue'
 import LocalClassificationDialog from './dialogs/LocalClassificationDialog.vue'
 import { classificationScope, switchClassificationAccount } from './localClassification.ts'
 import AboutDialog from './dialogs/AboutDialog.vue'
-import { PhClockCounterClockwise, PhGearSix, PhInfo, PhUser } from '@phosphor-icons/vue'
 import DownloadedPane from './panes/DownloadedPane/DownloadedPane.vue'
 import { useStore } from './store.ts'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -27,19 +28,21 @@ import { listen } from '@tauri-apps/api/event'
 import RankingPane from './panes/RankingPane.vue'
 import CommentsPane from './panes/CommentsPane.vue'
 import WeeklySerialPane from './panes/WeeklySerialPane.vue'
-import HistoryPopover from './dialogs/HistoryPopover.vue'
 import NovelPane from './panes/NovelPane.vue'
 import ComicReader from './reader/ComicReader.vue'
 import NovelReader from './reader/NovelReader.vue'
-import DownloadStatusBar from './components/DownloadStatusBar.vue'
 import CoverPreview from './components/CoverPreview.vue'
 import SettingsDialog from './dialogs/SettingsDialog/SettingsDialog.vue'
 import LoadingSpinner from './components/LoadingSpinner.vue'
 import { useI18n } from './i18n.ts'
 import { useNotifications } from './notifications/useNotifications.ts'
+import { useBookmarkUpdates, refreshBookmarks } from './bookmarks.ts'
+import ComicContextMenu from './components/ComicContextMenu.vue'
 import { refreshFavoriteFolders } from './favoriteFolders.ts'
 
 const store = useStore()
+useBookmarkUpdates()
+const showGlobalComments = false
 const { t, locale, setLocale } = useI18n()
 
 watch(
@@ -56,9 +59,6 @@ const stopClassificationListener = listen<{ accountUid: string; comicIds: number
   },
 ).catch((error: unknown) => console.warn(error))
 onBeforeUnmount(() => void stopClassificationListener.then((stop) => stop?.()))
-
-/// 顶部这排页签按钮的间距：naive-ui 线型页签默认 36px（tabGapSmallLine），这里减掉 1/3 改成 24px
-const mainTabsThemeOverrides = { tabGapSmallLine: '24px' }
 
 const message = useMessage()
 // 错误通知统一走右下角，实例在这里注册一次
@@ -103,49 +103,9 @@ watch(novelReaderShowing, (value) => {
     store.novelReaderTarget = undefined
   }
 })
-/// 浏览历史：顶部按钮下的下拉面板（只读展示，点条目走 openComicDetail）
-const historyPanelShowing = ref<boolean>(false)
-
-/// 顶栏下拉面板一次只能开一个：点按钮切换；点面板外关闭
-const historyPanelRef = ref<HTMLElement | undefined>(undefined)
-
-/// 面板宽 320：优先与按钮左边缘对齐；右边放不下就右对齐（不超出窗口）
-const HISTORY_PANEL_WIDTH = 320
-const historyPanelLeft = ref<number>(0)
-
-function toggleHistoryPanel() {
-  const next = !historyPanelShowing.value
-  if (next) {
-    const wrapper = historyPanelRef.value as HTMLElement | undefined
-    const button = wrapper?.querySelector('button')
-    const rect = button?.getBoundingClientRect()
-    const wrapperLeft = wrapper?.getBoundingClientRect().left ?? 0
-    if (rect !== undefined) {
-      const maxLeft = window.innerWidth - HISTORY_PANEL_WIDTH - 8
-      // 先按按钮左边缘对齐，右边放不下再往左收
-      const absoluteLeft = Math.max(8, Math.min(rect.left, maxLeft))
-      historyPanelLeft.value = absoluteLeft - wrapperLeft
-    }
-  }
-  historyPanelShowing.value = next
-}
-
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!historyPanelShowing.value) {
-    return
-  }
-  const target = event.target as Node | null
-  if (historyPanelRef.value !== undefined && target !== null && historyPanelRef.value.contains(target)) {
-    return
-  }
-  historyPanelShowing.value = false
-}
-
-onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown, true))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true))
-
 const aboutDialogShowing = ref<boolean>(false)
 const settingsDialogShowing = ref<boolean>(false)
+const settingsPanel = ref<InstanceType<typeof SettingsDialog>>()
 
 const { hasUnreadNotification, refreshNotifications } = useNotifications()
 /// 登录后刷新通知与收藏夹缓存
@@ -234,12 +194,14 @@ async function refreshSignStatus() {
     return
   }
 
+  const uid = store.userProfile.uid
   const result = await commands.getSignStatus()
+  if (uid !== store.userProfile?.uid) return false
   if (result.status === 'error') {
     // 查不到就放行按钮兜底：点下去若其实已签过，后端会回 already_signed，一样能收起来
-    signedToday.value = false
+    if (signedToday.value === undefined) signedToday.value = false
     showError(result.error)
-    return
+    return false
   }
   signedToday.value = result.data.signed_today === true
 }
@@ -281,6 +243,98 @@ async function loadConfig(): Promise<Config | undefined> {
   }
   return undefined
 }
+
+const refreshing = ref(false)
+const searchPane = ref<InstanceType<typeof SearchPane>>()
+const favoritePane = ref<InstanceType<typeof FavoritePane>>()
+const overviewPane = ref<InstanceType<typeof FavoritesOverviewPane>>()
+const rankingPane = ref<InstanceType<typeof RankingPane>>()
+const serialPane = ref<InstanceType<typeof WeeklySerialPane>>()
+const tempPane = ref<InstanceType<typeof TemporaryPane>>()
+const galleryPane = ref<InstanceType<typeof GalleryPane>>()
+
+async function refreshWindow() {
+  if (store.detailOpen || refreshing.value || !store.config || readerShowing.value || novelReaderShowing.value) return
+  if (overviewPane.value?.isRemoving() || favoritePane.value?.isBusy()) {
+    message.warning(t('refresh.busy'))
+    return
+  }
+  refreshing.value = true
+  const failures: string[] = []
+  async function check(label: string, work: () => unknown) {
+    try { if (await work() !== false) return } catch { /* keep the last successful result */ }
+    failures.push(t(label))
+  }
+  try {
+    const user = store.userProfile
+    if (user || store.config.autoLogin) {
+      await check('refresh.profile', async () => {
+        const result = await commands.getUserProfile()
+        if (store.userProfile !== user || result.status === 'error') return false
+        if (user) {
+          if (user.uid !== result.data.uid) return false
+          Object.assign(user, result.data)
+        } else if (store.config?.autoLogin) {
+          markAuthReady()
+          store.userProfile = result.data
+        }
+      })
+    }
+    // Session-dependent work is skipped on a failed identity check. Public and local views still refresh.
+    const jobs: Promise<void>[] = []
+    if (user && !failures.length && store.userProfile === user) jobs.push(
+      check('refresh.favorite', () => favoritePane.value?.refresh()),
+      check('refresh.folders', () => refreshFavoriteFolders(true)),
+      check('refresh.sign', refreshSignStatus),
+      check('refresh.notifications', refreshNotifications),
+    )
+    jobs.push(
+      check('refresh.search', () => searchPane.value?.refresh()),
+      check('refresh.ranking', () => rankingPane.value?.getRanking()),
+      check('refresh.week', () => rankingPane.value?.refreshWeekly()),
+      check('refresh.serial', () => serialPane.value?.refresh()),
+      check('overview.title', () => overviewPane.value?.refresh()),
+      check('shelf.temp', () => tempPane.value?.refresh()),
+      check('shelf.gallery', () => galleryPane.value?.refresh()),
+    )
+    if (classificationScope.value.accountUid) jobs.push(check('refresh.tags', classificationScope.value.loadClassification))
+    await Promise.all(jobs)
+    refreshBookmarks()
+    if (failures.length) message.warning(t('refresh.failed', { names: failures.join('、') }), { duration: 6000 })
+    else message.success(t('refresh.done'))
+  } finally { refreshing.value = false }
+}
+function onRefreshKey(e: KeyboardEvent) {
+  if (e.key !== 'F5') return
+  e.preventDefault()
+  if (!e.repeat && !document.querySelector('[role="dialog"]')) void refreshWindow()
+}
+let profileTimer: number | undefined
+function onProfileUpdate() {
+  window.clearTimeout(profileTimer)
+  profileTimer = window.setTimeout(async () => {
+    if (!store.userProfile) return
+    if (overviewPane.value?.isRemoving() || favoritePane.value?.isBusy() || refreshing.value) {
+      onProfileUpdate()
+      return
+    }
+    await Promise.allSettled([
+      favoritePane.value?.refresh(), overviewPane.value?.refresh(), classificationScope.value.loadClassification(),
+    ])
+  }, 1200)
+}
+const stopLocalUpdates = listen('overview-local-changed', () => {
+  refreshBookmarks()
+  if (store.currentTabName === 'favorites-overview') void overviewPane.value?.refresh()
+}).catch(() => undefined)
+const stopProfileRefresh = listen('overview-profile-updated', onProfileUpdate).catch(() => undefined)
+onMounted(() => window.addEventListener('keydown', onRefreshKey, true))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onRefreshKey, true)
+  window.clearTimeout(profileTimer)
+  void stopLocalUpdates.then(stop => stop?.())
+  void stopProfileRefresh.then(stop => stop?.())
+})
 
 /// 主窗口尺寸监听：退出时解绑，注册失败只记日志
 let unlistenResize: (() => void) | undefined
@@ -348,174 +402,59 @@ onMounted(async () => {
     <loading-spinner :size="16" />
   </div>
   <div v-else class="h-screen flex flex-col overflow-hidden">
-    <!-- 全局工具条 -->
-    <div class="flex items-center gap-1 px-2 py-1 shrink-0 border-b border-gray-2">
-      <n-button v-if="store.userProfile === undefined" type="primary" size="small" @click="loginDialogShowing = true">
-        <template #icon>
-          <n-icon>
-            <PhUser />
-          </n-icon>
-        </template>
-        {{ t('app.login') }}
-      </n-button>
-
-      <n-button size="small" @click="aboutDialogShowing = true">
-        <template #icon>
-          <n-icon size="18">
-            <PhInfo />
-          </n-icon>
-        </template>
-        {{ t('app.about') }}
-      </n-button>
-      <!-- 红点用绝对定位贴在按钮右上角，不占位、不改按钮尺寸 -->
-      <span class="relative inline-flex">
-        <n-button size="small" @click="settingsDialogShowing = true">
-          <template #icon>
-            <n-icon size="18">
-              <PhGearSix />
-            </n-icon>
-          </template>
-          {{ t('app.settings') }}
-        </n-button>
-        <span
-          v-if="hasUnreadNotification"
-          class="pointer-events-none absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500"
-          :title="t('account.notificationNew')" />
-      </span>
-      <!-- 浏览历史：自己控制的下拉面板（naive-ui 弹层在窄窗口里定位不稳） -->
-      <div class="relative" ref="historyPanelRef">
-        <n-button size="small" @click="toggleHistoryPanel">
-          <template #icon>
-            <n-icon size="18">
-              <PhClockCounterClockwise />
-            </n-icon>
-          </template>
-          {{ t('tab.history') }}
-        </n-button>
-        <div
-          v-if="historyPanelShowing"
-          class="absolute top-full mt-1 z-50"
-          :style="{ left: historyPanelLeft + 'px' }">
-          <HistoryPopover :active="historyPanelShowing" @close="historyPanelShowing = false" />
-        </div>
-      </div>
-      <div class="flex items-center gap-1 ml-auto min-w-0">
-        <!-- 签到按钮只在「已登录且今天还没签到」时占位，签完（v-if 转 false）整块从布局里移除 -->
-        <n-button v-if="store.userProfile !== undefined && signedToday === false" size="small" :loading="signingIn" @click="signInNow">
-          {{ t('sign.button') }}
-        </n-button>
-        <n-button
-          size="small"
-          class="min-w-0"
-          :title="t('accountProfiles.title')"
-          :aria-label="t('accountProfiles.title')"
-          @click="accountProfilesShowing = true">
-          <n-avatar v-if="store.userProfile !== undefined" round :size="20" :src="store.userProfile.photo" />
-          <span class="ml-1 max-w-35 truncate">{{ store.userProfile?.username ?? t('accountProfiles.title') }}</span>
-        </n-button>
-      </div>
-    </div>
-
-    <!-- 内容区：占满整个宽度 -->
-    <n-tabs
-      class="flex-1 min-h-0"
-      v-model:value="store.currentTabName"
-      type="line"
-      size="small"
-      animated
-      :theme-overrides="mainTabsThemeOverrides">
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="search"
-        :tab="t('tab.search')"
-        :key="locale"
-        display-directive="show">
-        <SearchPane />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="favorite"
-        :tab="t('tab.favorite')"
-        :key="locale"
-        display-directive="show">
-        <FavoritePane />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="favorites-overview"
-        :tab="t('overview.title')"
-        display-directive="show:lazy">
-        <FavoritesOverviewPane :active="store.currentTabName === 'favorites-overview'" />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="classification"
-        :tab="t('classification.title')"
-        display-directive="show:lazy">
+    <ComicContextMenu />
+    <DesktopShell
+      :refreshing="refreshing"
+      :signed-today="signedToday"
+      :signing-in="signingIn"
+      :unread="hasUnreadNotification"
+      @refresh="refreshWindow"
+      @login="loginDialogShowing = true"
+      @accounts="accountProfilesShowing = true"
+      @settings="settingsDialogShowing = true"
+      @about="aboutDialogShowing = true"
+      @sign="signInNow">
+      <ShellPage name="search" :key="'search-' + locale">
+        <SearchPane ref="searchPane" />
+      </ShellPage>
+      <ShellPage name="ai" lazy>
+        <AiPane @configure="settingsPanel?.showAI()" @vectors="settingsPanel?.showVectors()" />
+      </ShellPage>
+      <ShellPage name="favorite" :key="'favorite-' + locale">
+        <FavoritePane ref="favoritePane" />
+      </ShellPage>
+      <ShellPage name="favorites-overview" lazy>
+        <FavoritesOverviewPane ref="overviewPane" :active="store.currentTabName === 'favorites-overview'" />
+      </ShellPage>
+      <ShellPage name="classification" lazy>
         <LocalClassificationPane :key="classificationScope.key" />
-      </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="temporary" :tab="t('shelf.temp')" display-directive="show:lazy">
-        <TemporaryPane :active="store.currentTabName === 'temporary' && !store.readerTarget" />
-      </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="gallery" :tab="t('shelf.gallery')" display-directive="show:lazy">
-        <GalleryPane :active="store.currentTabName === 'gallery' && !store.readerTarget" />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="weekly"
-        :tab="t('tab.ranking')"
-        :key="locale"
-        display-directive="show">
-        <RankingPane />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="comments"
-        :tab="t('tab.comments')"
-        :key="locale"
-        display-directive="show">
+      </ShellPage>
+      <ShellPage name="temporary" lazy>
+        <TemporaryPane ref="tempPane" :active="store.currentTabName === 'temporary' && !store.readerTarget" />
+      </ShellPage>
+      <ShellPage name="gallery" lazy>
+        <GalleryPane ref="galleryPane" :active="store.currentTabName === 'gallery' && !store.readerTarget" />
+      </ShellPage>
+      <ShellPage name="weekly" :key="'weekly-' + locale">
+        <RankingPane ref="rankingPane" />
+      </ShellPage>
+      <ShellPage name="comments" :key="'comments-' + locale" v-if="showGlobalComments">
         <CommentsPane />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="serial"
-        :tab="t('mobile.weeklyUpdate')"
-        :key="locale"
-        display-directive="show">
-        <WeeklySerialPane />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="novel"
-        :tab="t('tab.novel')"
-        :key="locale"
-        display-directive="show">
+      </ShellPage>
+      <ShellPage name="serial" :key="'serial-' + locale">
+        <WeeklySerialPane ref="serialPane" />
+      </ShellPage>
+      <ShellPage name="novel" :key="'novel-' + locale">
         <NovelPane />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="downloaded"
-        :tab="t('tab.downloaded')"
-        :key="locale"
-        display-directive="show">
+      </ShellPage>
+      <ShellPage name="downloaded" :key="'downloaded-' + locale">
         <DownloadedPane />
-      </n-tab-pane>
-      <n-tab-pane
-        class="h-full overflow-auto p-0!"
-        name="chapter"
-        :tab="t('tab.chapter')"
-        :key="locale"
-        display-directive="show">
-        <ChapterPane />
-      </n-tab-pane>
-    </n-tabs>
-    <!-- 底部：常驻状态栏 + 可展开的下载/导出抽屉（v-show 保证监听器一直活着） -->
-    <div class="shrink-0 border-t border-gray-2">
-      <download-status-bar v-model:expanded="store.progressDrawerExpanded" />
-      <div v-show="store.progressDrawerExpanded" class="h-80 flex flex-col border-t border-gray-1 overflow-hidden">
-        <ProgressesPane />
-      </div>
-    </div>
+      </ShellPage>
+    </DesktopShell>
+    <DetailDrawer v-if="store.detailOpen"
+      :personal="store.currentTabName === 'favorites-overview' && store.pickedComic
+        ? overviewPane?.detailRow(store.pickedComic.id) : undefined"
+      @edit="id => overviewPane?.editFromDetail(id)" />
     <!-- 列表模式下封面悬停预览的大图 -->
     <CoverPreview v-if="store.coverPreview && store.comicLayout === 'list'" />
     <comic-reader
@@ -527,7 +466,7 @@ onMounted(async () => {
       v-if="store.novelReaderTarget !== undefined"
       v-model:showing="novelReaderShowing"
       :target="store.novelReaderTarget" />
-    <SettingsDialog v-model:showing="settingsDialogShowing" />
+    <SettingsDialog ref="settingsPanel" v-model:showing="settingsDialogShowing" />
     <LocalClassificationDialog :key="classificationScope.key" />
     <LoginDialog v-model:showing="loginDialogShowing" />
     <AccountProfilesDialog
@@ -541,10 +480,6 @@ onMounted(async () => {
 <style scoped>
 :global(.n-notification-main__header) {
   @apply break-words;
-}
-
-:global(.n-tabs-pane-wrapper) {
-  @apply h-full;
 }
 
 :deep(.n-tabs-nav) {

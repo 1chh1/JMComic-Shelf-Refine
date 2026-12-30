@@ -50,10 +50,11 @@ const cached = readCache()
 export const favoriteFolders = ref<FavoriteFolderRespData[]>(cached?.list ?? [])
 let cachedAt = cached?.savedAt ?? 0
 let cachedUid = cached?.uid ?? ''
-let pending: Promise<void> | undefined
+let pending: Promise<void | boolean> | undefined
 
 /// 退出登录 / 换账号时清空
 export function clearFavoriteFolderCache(): void {
+  pending = undefined
   favoriteFolders.value = []
   cachedAt = 0
   cachedUid = ''
@@ -65,7 +66,7 @@ export function clearFavoriteFolderCache(): void {
 }
 
 /// 打开收藏菜单时调用：先上缓存，过期或强制时后台刷新
-export async function refreshFavoriteFolders(force = false): Promise<void> {
+export async function refreshFavoriteFolders(force = false): Promise<void | boolean> {
   const store = useStore()
   const profile = store.userProfile
   if (profile === undefined) {
@@ -82,13 +83,14 @@ export async function refreshFavoriteFolders(force = false): Promise<void> {
     return pending
   }
 
-  pending = commands
+  const request = commands
     .getFavoriteFolders()
     .then((result) => {
       if (result.status === 'error') {
         console.error(result.error)
-        return
+        return false
       }
+      if (profile !== store.userProfile) return false
       favoriteFolders.value = result.data
       cachedAt = Date.now()
       cachedUid = profile.uid
@@ -96,9 +98,11 @@ export async function refreshFavoriteFolders(force = false): Promise<void> {
     })
     .catch((error: unknown) => {
       console.error('读取收藏夹列表失败', error)
+      return false
     })
     .finally(() => {
-      pending = undefined
+      if (pending === request) pending = undefined
     })
-  return pending
+  pending = request
+  return request
 }

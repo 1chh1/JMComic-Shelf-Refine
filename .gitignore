@@ -44,7 +44,9 @@ dist-ssr
 /screenshots/
 /docs/desktop-versions.md
 /src-tauri/target/
-/src-tauri/gen/
+/src-tauri/gen/*
+!/src-tauri/gen/android/
+/dist-android/
 /target/
 /.cargo/config.toml
 /.pnpm-store/
@@ -99,3 +101,15 @@ JMComic-收藏总览*.json
 *.db-shm
 *.lock
 !Cargo.lock
+
+# Private development notes and local recovery files
+/AGENTS.md
+/docs/HANDOFF.md
+/docs/PROMPT-*.md
+/docs/DECISIONS.md
+/docs/INDEX.md
+/docs/VERIFY.md
+*.orig
+*.rvi
+*.apk
+*.aab

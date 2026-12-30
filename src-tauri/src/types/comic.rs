@@ -240,6 +240,9 @@ impl Comic {
         let comic_json =
             serde_json::to_string_pretty(&comic).wrap_err("将Comic序列化为json失败")?;
 
+        #[cfg(mobile)]
+        crate::mobile_resources::atomic(&metadata_path,comic_json.as_bytes())?;
+        #[cfg(desktop)]
         std::fs::write(&metadata_path, comic_json)
             .wrap_err(format!("写入文件`{}`失败", metadata_path.display()))?;
 
@@ -325,6 +328,7 @@ impl Comic {
             }
 
             let metadata_path = entry.path();
+            if cfg!(mobile) && metadata_path.parent().and_then(Path::file_name).is_some_and(|n|n.to_string_lossy().starts_with(".下载中-")){continue;}
 
             let metadata_str = std::fs::read_to_string(metadata_path)
                 .wrap_err(format!("读取`{}`失败", metadata_path.display()))?;

@@ -49,13 +49,14 @@ function vueTsxScriptPlugin(): Plugin {
 }
 
 // https://vitejs.dev/config/
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
   return {
-    plugins: [vueTsxScriptPlugin(), vue(), UnoCSS(), vueJsx(), vueDevTools({ componentInspector: false })],
+    plugins: [mode === 'android' && mobilePalette(), vueTsxScriptPlugin(), vue(), UnoCSS(), vueJsx(), vueDevTools({ componentInspector: false })],
 
+    build: { outDir: mode === 'android' ? 'dist-android' : 'dist' },
     resolve: {
       alias: {
-        '@shell': configDir('src/desktop'),
+        '@shell': configDir(mode === 'android' ? 'src/mobile' : 'src/desktop'),
       },
     },
 
@@ -82,3 +83,30 @@ export default defineConfig(() => {
     },
   }
 })
+
+// Map legacy mobile style literals to theme tokens at build time. Keep image overlays,
+// independent reader palettes, desktop styles and third-party components untouched.
+function mobilePalette(): Plugin {
+  return {
+    name: 'refine:mobile-palette',
+    enforce: 'pre',
+    transform(css, id) {
+      if (!id.includes('/src/mobile/') || !(id.endsWith('.css') || id.includes('type=style')) ||
+          /Mobile(Novel|Comic)Reader\.vue/.test(id)) return
+      return css.replace(/(\b(?:background(?:-color)?|color|border(?:-[a-z]+)?)\s*:\s*(?:[\d.]+px solid )?)(#[\da-f]{3}(?:[\da-f]{3})?|white|black)(?=\s*[;!}])/gi,
+        (original, prefix: string, value: string) => {
+          const hex = value === 'white' ? 'fff' : value === 'black' ? '000' : value.slice(1)
+          const rgb = hex.length === 3 ? hex.split('').map(x=>x+x).join('') : hex
+          const [r,g,b] = [0,2,4].map(i=>parseInt(rgb.slice(i,i+2),16)) as [number,number,number]
+          const light = r*.3+g*.6+b*.1
+          const accent = Math.max(r,g,b)-Math.min(r,g,b)>32
+          let token = ''
+          if (prefix.startsWith('border')) token = light>150 ? 'line' : ''
+          else if (prefix.startsWith('background')) {
+            if (light>200) token = accent ? 'tint' : light>251 ? 'page' : 'panel'
+          } else if (light<181) token = accent ? 'accent' : light<82 ? 'ink' : 'muted'
+          return token ? prefix+'var(--m-'+token+', '+value+')' : original
+        })
+    },
+  }
+}

@@ -6,6 +6,8 @@ const multiScanCache = new Map<string, MultiScanState>()
 </script>
 
 <script setup lang="ts">
+import SourceTitle from '../search/SourceTitle.vue'
+import BrowseLayout from '../components/BrowseLayout.vue'
 import { useSearchBlock } from '../searchBlock.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
@@ -26,7 +28,6 @@ import {
   NDropdown,
   NIcon,
   NInput,
-  NInputGroup,
   NPagination,
   NSelect,
   SelectProps,
@@ -80,6 +81,13 @@ const sortOptions = computed<SelectProps['options']>(() => [
 ])
 
 const searchInput = ref<string>('')
+const wholeTitle = ref(false)
+watch(searchInput,()=>{wholeTitle.value=false},{flush:'sync'})
+function applyTitle(title:string, submit:boolean) {
+  searchInput.value=title
+  wholeTitle.value=true
+  if (submit) void search(title,1,sortSelected.value)
+}
 const searching = ref<boolean>(false)
 /// 多标签搜索开关：默认关闭，关闭时多关键词也交回官方（官方按 OR 处理）；不写配置，重进即为关闭
 const multiTagSearchEnabled = ref<boolean>(false)
@@ -203,6 +211,7 @@ watch(
       return
     }
     store.pendingSearch = undefined
+    wholeTitle.value = false
     searchInput.value = keyword
     void search(keyword, 1, sortSelected.value)
   },
@@ -343,14 +352,20 @@ onMounted(async () => {
     return
   }
 
+  await refreshCategories()
+})
+
+async function refreshCategories() {
   const result = await commands.getCategories()
   if (result.status === 'error') {
     console.error(result.error)
     showError(result.error)
-    return
+    return false
   }
   store.categoryResp = result.data
-})
+  return true
+}
+defineExpose({ refresh: refreshCategories })
 
 function saveHistory() {
   try {
@@ -378,6 +393,7 @@ function onHistorySelect(key: string) {
   if (key === 'empty') {
     return
   }
+  wholeTitle.value = false
   searchInput.value = key
   void search(key, 1, sortSelected.value)
 }
@@ -409,7 +425,7 @@ async function search(keyword: string, page: number, sort: SearchSort) {
 
   // 只有开了多标签开关、且切出 2 个以上关键词才走本地严格 AND；否则一律官方路径（多关键词官方按 OR）
   const keywords = splitKeywords(trimmed)
-  if (multiTagSearchEnabled.value && keywords.length > 1 && !keywords.some(isOperatorToken)) {
+  if (!wholeTitle.value && multiTagSearchEnabled.value && keywords.length > 1 && !keywords.some(isOperatorToken)) {
     if (page === 1) {
       pushHistory(trimmed)
     }
@@ -653,6 +669,7 @@ function onCategorySelect(key: string | null) {
 
   browsingCategorySlug.value = null
   browsingCategoryName.value = ''
+  wholeTitle.value = false
   searchInput.value = entry.keyword
   void search(entry.keyword, 1, sortSelected.value)
 }
@@ -735,8 +752,8 @@ function resetFilters() {
 </script>
 
 <template>
-  <div class="h-full flex flex-col gap-2">
-    <n-input-group class="box-border px-2 pt-2">
+  <div class="browse-page h-full flex flex-col gap-2">
+    <div class="browse-tools search-tools">
       <n-input
         v-model:value="searchInput"
         class="flex-1 min-w-30"
@@ -750,6 +767,7 @@ function resetFilters() {
           </n-icon>
         </template>
       </n-input>
+      <SourceTitle :busy="searching" @apply="applyTitle" />
       <!-- 多标签搜索开关：紧贴搜索框右侧；橙色=启用严格 AND，灰色=走官方搜索
            关闭态加 multi-tag-toggle-off：默认按钮 hover/focus 时描边和图标都会变橙，
            点完开关焦点还留在按钮上，就会一直挂着一道橙线 -->
@@ -758,9 +776,9 @@ function resetFilters() {
         :title="t(useOfficialSyntax ? 'search.officialSyntax' : 'search.strict')"
         :aria-label="t('search.strict')"
         :disabled="useOfficialSyntax"
-        :type="multiTagSearchEnabled && !useOfficialSyntax ? 'primary' : 'default'"
+        :type="multiTagSearchEnabled && !wholeTitle && !useOfficialSyntax ? 'primary' : 'default'"
         :class="multiTagSearchEnabled ? '' : 'multi-tag-toggle-off'"
-        @click="multiTagSearchEnabled = !multiTagSearchEnabled">
+        @click="multiTagSearchEnabled = wholeTitle || !multiTagSearchEnabled; wholeTitle=false">
         <template #icon>
           <n-icon size="16">
             <PhTagSimple />
@@ -768,7 +786,7 @@ function resetFilters() {
         </template>
       </n-button>
       <n-select
-        class="w-32%"
+        class="browse-sort"
         v-model:value="sortSelected"
         :options="sortOptions"
         :show-checkmark="false"
@@ -791,7 +809,7 @@ function resetFilters() {
         :loading="searching"
         type="primary"
         size="small"
-        class="w-15%"
+        class="shrink-0" :aria-label="t('search.keywordLabel')"
         @click="search(searchInput.trim(), 1, sortSelected)">
         <template #icon>
           <n-icon size="22">
@@ -799,10 +817,11 @@ function resetFilters() {
           </n-icon>
         </template>
       </n-button>
-    </n-input-group>
+      <BrowseLayout />
+    </div>
 
     <!-- 筛选：分类 / 年月 / 历史 -->
-    <div class="flex items-center gap-1 box-border px-2">
+    <div class="browse-filters flex items-center gap-2 box-border px-2">
       <n-select
         class="w-40%"
         size="small"
@@ -841,7 +860,7 @@ function resetFilters() {
       <n-button size="small" @click="resetFilters">{{ t('search.resetFilters') }}</n-button>
     </div>
 
-    <div class="flex items-center gap-1 flex-wrap px-2">
+    <div class="browse-tags flex items-center gap-2 flex-wrap px-2">
       <n-button size="tiny" :type="tagOperator === '+' ? 'success' : 'default'"
         :aria-pressed="tagOperator === '+'" @click="toggleOperator('+')">{{ t('search.includeTags') }}</n-button>
       <n-button size="tiny" :type="tagOperator === '-' ? 'error' : 'default'"
@@ -948,7 +967,7 @@ function resetFilters() {
       ref="listRef"
       v-if="store.searchResult !== undefined && (!searching || multiState !== undefined)"
       class="overflow-auto box-border px-2"
-      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'grid gap-2 content-start'"
+      :class="store.comicLayout === 'list' ? 'flex flex-col gap-row-2' : 'browse-grid grid gap-2 content-start'"
       :style="store.comicLayout === 'grid' ? gridStyle : undefined">
       <ComicCard
         v-for="comicInSearch in visibleComics"

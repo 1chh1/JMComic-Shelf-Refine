@@ -29,6 +29,7 @@ struct StoredSession {
 }
 
 /// 恢复出来的登录态
+#[derive(Clone,Default,Serialize,Deserialize)]
 pub struct Restored {
     pub sessions: HashMap<String, String>,
     pub cookies: HashMap<String, String>,
@@ -69,6 +70,29 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+/// Background readers never refresh timestamps, log in, or change any profile files.
+#[cfg(desktop)]
+pub(crate) fn for_overview(dir: &std::path::Path) -> eyre::Result<Restored> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Consent {
+        auto_login: bool,
+    }
+    let consent: Consent = serde_json::from_slice(&std::fs::read(dir.join("config.json"))?)?;
+    eyre::ensure!(consent.auto_login, "账号已退出");
+    let stored: StoredSession =
+        serde_json::from_slice(&std::fs::read(dir.join("files").join(SESSION_FILE))?)?;
+    let age = now_secs().saturating_sub(stored.saved_at);
+    eyre::ensure!(
+        (0..=MAX_IDLE_SECS).contains(&age) && !stored.sessions.is_empty(),
+        "登录状态已过期"
+    );
+    Ok(Restored {
+        sessions: stored.sessions,
+        cookies: stored.cookies,
+    })
+}
+
 /// 读回登录态；过期的直接删文件并返回 None
 pub fn load(app: &AppHandle) -> Option<Restored> {
     let path = match path_of(app) {
@@ -104,6 +128,7 @@ pub fn load(app: &AppHandle) -> Option<Restored> {
         return None;
     }
     // 这次启动也算一次使用：把时间戳刷新掉，七天从最后一次启动算起
+    #[cfg(not(target_os="android"))]
     save(app, &stored.sessions, &stored.cookies);
     tracing::info!(
         "恢复登录态：{} 个域名，{} 份 cookie",
@@ -152,6 +177,20 @@ pub fn take_expired() -> bool {
 }
 
 /// 退出登录：直接删掉文件
+#[cfg(target_os = "android")]
+pub(crate) fn reset_legacy(app: &AppHandle) -> eyre::Result<()> {
+    let data = app.path().app_data_dir()?;
+    for dir in [data.join("files"), data, app.path().app_local_data_dir()?, app.path().app_config_dir()?] {
+        match std::fs::remove_file(dir.join(SESSION_FILE)) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    EXPIRED_ON_STARTUP.store(false, Ordering::Relaxed);
+    Ok(())
+}
+
 pub fn clear(app: &AppHandle) {
     if let Some(path) = path_of(app) {
         let _ = std::fs::remove_file(path);

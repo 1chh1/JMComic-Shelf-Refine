@@ -97,6 +97,8 @@ impl Config {
         } else {
             Config::default(&app_data_dir)
         };
+        #[cfg(target_os = "android")]
+        let config = Config { username:String::new(), password:String::new(), ..config };
         config.save(app)?;
         Ok(config)
     }

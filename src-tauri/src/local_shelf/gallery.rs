@@ -7,6 +7,7 @@ use std::{
 };
 use uuid::Uuid;
 
+#[cfg(desktop)]
 mod backup;
 const MAX_IMAGE: u64 = 96 * 1024 * 1024;
 fn now() -> u64 {
@@ -219,6 +220,7 @@ fn find(index: &Gallery, id: &str) -> Result<Item> {
         .cloned()
         .ok_or_else(|| eyre!("图片已更新或删除，请刷新画廊"))
 }
+#[cfg(desktop)]
 fn save_as(app: &AppHandle, origin: &Origin, ext: &str, data: &[u8]) -> Result<Value> {
     let name = format!(
         "JM{}-{}-{}.{}",
@@ -281,8 +283,11 @@ pub(super) fn execute(app: &AppHandle, dir: &Path, action: Action) -> Result<Val
     fs::create_dir_all(dir.join("thumbs"))?;
     match action {
         Action::Gallery => Ok(json!(read_gallery(dir)?.items)),
+        #[cfg(desktop)]
         Action::ExportGallery => backup::export(app, dir),
+        #[cfg(desktop)]
         Action::ImportGallery { folder } => backup::import(app, dir, folder),
+        #[cfg(desktop)]
         Action::SaveImage { id } => {
             let item = find(&read_gallery(dir)?, &id)?;
             let data = read_limited(File::open(image_path(dir, &item))?, MAX_IMAGE)?;
@@ -297,6 +302,7 @@ pub(super) fn execute(app: &AppHandle, dir: &Path, action: Action) -> Result<Val
             discard(dir, &old);
             Ok(json!(true))
         }
+        #[cfg(desktop)]
         Action::Crop {
             id,
             x,
@@ -313,6 +319,9 @@ pub(super) fn execute(app: &AppHandle, dir: &Path, action: Action) -> Result<Val
             crop(dir, read_gallery(dir)?, &id, x, y, width, height, owner)
         }
         Action::Collect { page } => {
+            #[cfg(mobile)]
+            let owner = None;
+            #[cfg(desktop)]
             let owner = FAVORITE_ACCOUNT
                 .blocking_lock()
                 .uid()
@@ -324,6 +333,7 @@ pub(super) fn execute(app: &AppHandle, dir: &Path, action: Action) -> Result<Val
             let _guard = write_guard(dir)?;
             insert(dir, read_gallery(dir)?, page.origin, &data, None, owner)
         }
+        #[cfg(desktop)]
         Action::CropPage {
             page,
             x,
@@ -349,6 +359,7 @@ pub(super) fn execute(app: &AppHandle, dir: &Path, action: Action) -> Result<Val
                 .unwrap_or_else(|| Uuid::nil().to_string());
             insert(dir, gallery, page.origin, &data, Some(parent), owner)
         }
+        #[cfg(desktop)]
         Action::SavePage { page } => {
             let (data, _) = crate::reader::load_page(app, page.token, page.origin.page_index)
                 .ok_or_else(|| eyre!("章节已关闭，请重新打开"))??;

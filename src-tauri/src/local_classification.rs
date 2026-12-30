@@ -6,7 +6,6 @@ use std::{
 };
 
 use eyre::{ensure, eyre, WrapErr};
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 
@@ -44,172 +43,7 @@ impl FavoriteAccount {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-pub struct ComicLabel {
-    pub id: i64,
-    pub title: String,
-    pub author: String,
-}
-
-#[derive(Deserialize, Serialize)]
-pub(crate) struct ClassifiedComic {
-    #[serde(flatten)]
-    pub(crate) comic: ComicLabel,
-    pub(crate) tags: Vec<String>,
-}
-
-#[derive(Default, Deserialize, Serialize)]
-pub struct Classification {
-    pub(crate) tags: Vec<String>,
-    pub(crate) comics: Vec<ClassifiedComic>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum ClassificationEdit {
-    #[serde(rename_all = "camelCase")]
-    Assign {
-        comic: ComicLabel,
-        tags: Vec<String>,
-        new_tags: Vec<String>,
-    },
-    Create {
-        name: String,
-    },
-    Rename {
-        from: String,
-        to: String,
-    },
-    Delete {
-        name: String,
-    },
-}
-
-impl Classification {
-    fn add_tag(&mut self, name: &str) -> eyre::Result<String> {
-        let name = validate_tag(name)?;
-        let key = name.to_lowercase();
-        if let Some(existing) = self.tags.iter().find(|tag| tag.to_lowercase() == key) {
-            return Ok(existing.clone());
-        }
-        self.tags.push(name.to_owned());
-        Ok(name.to_owned())
-    }
-
-    fn edit(&mut self, edit: ClassificationEdit) -> eyre::Result<()> {
-        match edit {
-            ClassificationEdit::Assign {
-                comic,
-                tags,
-                new_tags,
-            } => {
-                ensure!(comic.id > 0, "漫画编号无效");
-                for name in new_tags {
-                    self.add_tag(&name)?;
-                }
-                let mut assigned = Vec::new();
-                for name in tags {
-                    let key = validate_tag(&name)?.to_lowercase();
-                    let tag = self
-                        .tags
-                        .iter()
-                        .find(|tag| tag.to_lowercase() == key)
-                        .ok_or_else(|| eyre!("标签已被修改，请重新选择"))?;
-                    if !assigned.contains(tag) {
-                        assigned.push(tag.clone());
-                    }
-                }
-
-                let existing = self
-                    .comics
-                    .iter()
-                    .position(|item| item.comic.id == comic.id);
-                let released = existing
-                    .map(|index| self.comics.remove(index).tags)
-                    .unwrap_or_default();
-                if !assigned.is_empty() {
-                    let index = existing.unwrap_or(self.comics.len());
-                    self.comics.insert(
-                        index,
-                        ClassifiedComic {
-                            comic,
-                            tags: assigned,
-                        },
-                    );
-                }
-                self.prune_released_tags(released);
-            }
-            ClassificationEdit::Create { name } => {
-                self.add_tag(&name)?;
-            }
-            ClassificationEdit::Rename { from, to } => {
-                let to = validate_tag(&to)?;
-                let key = to.to_lowercase();
-                ensure!(
-                    !self
-                        .tags
-                        .iter()
-                        .any(|tag| *tag != from && tag.to_lowercase() == key),
-                    "同名标签已存在"
-                );
-                let old = self
-                    .tags
-                    .iter_mut()
-                    .find(|tag| **tag == from)
-                    .ok_or_else(|| eyre!("找不到该标签"))?;
-                *old = to.to_owned();
-                for item in &mut self.comics {
-                    for tag in &mut item.tags {
-                        if *tag == from {
-                            *tag = to.to_owned();
-                        }
-                    }
-                }
-            }
-            ClassificationEdit::Delete { name } => {
-                self.tags.retain(|tag| *tag != name);
-                for item in &mut self.comics {
-                    item.tags.retain(|tag| *tag != name);
-                }
-                self.comics.retain(|item| !item.tags.is_empty());
-            }
-        }
-        Ok(())
-    }
-
-    fn remove_comics(&mut self, ids: &HashSet<i64>) -> bool {
-        let before = self.comics.len();
-        let mut released = Vec::new();
-        self.comics.retain(|item| {
-            if ids.contains(&item.comic.id) {
-                released.extend(item.tags.iter().cloned());
-                return false;
-            }
-            true
-        });
-        self.prune_released_tags(released);
-        self.comics.len() != before
-    }
-
-    fn prune_released_tags(&mut self, tags: Vec<String>) {
-        if tags.is_empty() {
-            return;
-        }
-        let released: HashSet<_> = tags.iter().collect();
-        let still_used: HashSet<_> = self.comics.iter().flat_map(|item| &item.tags).collect();
-        self.tags
-            .retain(|tag| !released.contains(tag) || still_used.contains(tag));
-    }
-}
-
-pub(crate) fn validate_tag(name: &str) -> eyre::Result<&str> {
-    let name = name.trim();
-    ensure!(
-        !name.is_empty() && name.chars().count() <= 40 && !name.chars().any(char::is_control),
-        "标签名称须为 1 到 40 个字符"
-    );
-    Ok(name)
-}
+pub(crate) use crate::classification_model::*;
 
 fn read(path: &Path) -> eyre::Result<Classification> {
     match fs::read(path) {
@@ -323,6 +157,7 @@ pub async fn edit_local_classification(
     account
         .require(&account_uid)
         .map_err(|error| error.to_string())?;
+    let _guard = crate::favorites_overview::shared_guard(&app).map_err(|e| e.to_string())?;
     account.changed();
     if let ClassificationEdit::Assign { comic, .. } = &edit {
         require_favorite(&app, &account_uid, comic.id)
@@ -400,9 +235,46 @@ pub async fn sync_local_classification_favorites(
         .collect();
     let account = FAVORITE_ACCOUNT.lock().await;
     if account.revision == revision {
+        let _guard = crate::favorites_overview::shared_guard(&app).map_err(|e| e.to_string())?;
         remove_unfavorited(&app, &account_uid, removed)
             .await
             .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Append labels without replacing edits or moving a comic between official folders.
+pub(crate) fn merge_for_profile(
+    path: &Path, uid: &str, comic: ComicLabel, tags: &[String],
+) -> eyre::Result<()> {
+    if tags.is_empty() { return Ok(()) }
+    let directory = library_directory(path, Some(uid))?;
+    let id = comic.id;
+    change(&directory, |data| {
+        let mut assigned = data.comics.iter().find(|c| c.comic.id == id)
+            .map(|c| c.tags.clone()).unwrap_or_default();
+        let before = assigned.len();
+        for tag in tags {
+            let name = data.add_tag(tag)?;
+            if !assigned.iter().any(|t| t.to_lowercase() == name.to_lowercase()) {
+                assigned.push(name);
+            }
+        }
+        if assigned.len() == before { return Ok(false) }
+        data.edit(ClassificationEdit::Assign { comic, tags: assigned, new_tags: vec![] })?;
+        Ok(true)
+    })?;
+    let saved = read_account_library(path, uid)?;
+    ensure!(saved.comics.iter().any(|c| c.comic.id == id && tags.iter().all(|tag|
+        c.tags.iter().any(|stored| stored.to_lowercase() == tag.trim().to_lowercase())
+    )), "未能确认保留账号的标签已写入");
+    Ok(())
+}
+
+pub(crate) fn remove_for_profile(path: &Path, uid: &str, id: i64) -> eyre::Result<()> {
+    let dir = library_directory(path, Some(uid))?;
+    if dir.join("classification.json").try_exists()? {
+        change(&dir, |data| Ok(data.remove_comics(&[id].into())))?;
     }
     Ok(())
 }

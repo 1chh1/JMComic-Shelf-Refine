@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { PhMagnifyingGlass } from '@phosphor-icons/vue'
+import LocalBooks from '../components/LocalBooks.vue'
+import BrowseLayout from '../components/BrowseLayout.vue'
 import { computed, ref, watch } from 'vue'
 import { NButton, NCheckbox, NDropdown, NEmpty, NInput, NPagination, useDialog, useMessage } from 'naive-ui'
 import { shelf, useLibraryRefresh, type Book, type ExportSource } from '../desktop/localShelf.ts'
 import { useI18n } from '../i18n.ts'
 import { useStore } from '../store.ts'
-import { openComicDetail } from '../openComicDetail.ts'
 const props = defineProps<{ active: boolean }>()
 const { t } = useI18n()
 const store = useStore()
@@ -41,13 +43,18 @@ async function refresh() {
     books.value = data
     selected.value = new Set(data.filter(v => selected.value.has(v.id)).map(v => v.id))
     page.value = Math.min(page.value, Math.max(1, Math.ceil(rows.value.length / pageSize)))
-  } catch (err) { message.error(String(err)) }
+  } catch (err) { message.error(String(err)); return false }
 }
+defineExpose({ refresh: () => !busy.value ? refresh() : false })
 useLibraryRefresh(() => props.active, () => { if (!busy.value) void refresh() })
 async function task(work: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   try { await work() } catch (err) { message.error(String(err)) } finally { busy.value = false }
+}
+function selectBook(id: number, checked: boolean) {
+  if (checked) selected.value.add(id)
+  else selected.value.delete(id)
 }
 function toggle(items: Book[], checked: boolean) {
   for (const item of items) {
@@ -93,16 +100,19 @@ function exportFile(key: ExportSource) {
 </script>
 <template>
   <section class="h-full flex flex-col min-h-0 box-border gap-2 px-3 py-2">
-    <div class="flex items-center gap-2 flex-wrap">
-      <n-input v-model:value="query" size="small" class="flex-1 min-w-40" clearable :placeholder="t('shelf.search')" />
+    <div class="resource-tools">
+      <n-input v-model:value="query" size="small" class="flex-1 min-w-40" clearable :placeholder="t('shelf.search')">
+        <template #prefix><PhMagnifyingGlass /></template>
+      </n-input>
       <n-button size="small" :disabled="busy" @click="refresh">{{ t('shelf.refresh') }}</n-button>
       <n-button size="small" :loading="busy" @click="preview">{{ t('shelf.importTemp') }}</n-button>
       <n-dropdown trigger="click" :options="options" @select="exportFile">
         <n-button size="small" :disabled="busy">{{ t('shelf.compat') }} ▾</n-button>
       </n-dropdown>
+      <BrowseLayout />
     </div>
     <div class="text-xs opacity-75">{{ t('shelf.tempHint') }}</div>
-    <div class="flex items-center gap-2 flex-wrap">
+    <div class="flex items-center gap-2 flex-wrap" :class="{ 'selection-bar': selected.size }">
       <n-checkbox :checked="all" :indeterminate="!all && shown.some(v => selected.has(v.id))"
         :disabled="!shown.length" @update:checked="toggle(shown, $event)">{{ t('shelf.page') }}</n-checkbox>
       <n-button size="tiny" :disabled="!rows.length" @click="toggle(rows, true)">{{ t('shelf.all') }}</n-button>
@@ -113,22 +123,12 @@ function exportFile(key: ExportSource) {
     </div>
     <div ref="list" class="flex-1 overflow-auto min-h-0">
       <n-empty v-if="!shown.length" class="mt-12" :description="query ? t('shelf.none') : t('shelf.emptyTemp')" />
-      <div v-for="book in shown" :key="book.id" class="book flex gap-3 items-center px-2 py-2 hover:bg-gray-1">
-        <n-checkbox :checked="selected.has(book.id)" :aria-label="book.name" @update:checked="toggle([book], $event)" />
-        <button class="book-name" :title="book.name" @click="openComicDetail(book.id)">
-          <span class="block truncate font-medium">{{ book.name || 'JM' + book.id }}</span>
-          <span class="block text-xs truncate opacity-70">JM{{ book.id }} {{ book.author }}</span>
-        </button>
-        <n-button size="small" :loading="store.isOpeningReader({ comicId: book.id })"
+      <LocalBooks :active="active" :books="shown" :selected="selected" :busy="busy" @select="selectBook" v-slot="{ book }">
+        <n-button size="tiny" :loading="store.isOpeningReader({ comicId: book.id })"
           @click="store.openReader({ comicId: book.id })">{{ t('comic.read') }}</n-button>
-        <n-button size="small" quaternary type="error" :disabled="busy" @click="remove([book.id])">{{ t('shelf.remove') }}</n-button>
-      </div>
+        <n-button size="tiny" quaternary type="error" :disabled="busy" @click="remove([book.id])">{{ t('shelf.remove') }}</n-button>
+      </LocalBooks>
     </div>
     <n-pagination v-if="rows.length > pageSize" v-model:page="page" :item-count="rows.length" :page-size="pageSize" />
   </section>
 </template>
-<style scoped>
-.book { border-bottom:1px solid #8882; }
-.book-name { font:inherit; color:inherit; cursor:pointer; text-align:left; background:none; border:none; flex:1; min-width:0; }
-.book-name:hover { color:#ff7a00; }
-</style>

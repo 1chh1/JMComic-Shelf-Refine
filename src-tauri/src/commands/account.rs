@@ -18,6 +18,9 @@ pub async fn login(
     let mut favorite_account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
     let jm_client = app.get_jm_client();
 
+    #[cfg(desktop)]
+    let _guard = crate::favorites_overview::shared_guard(&app)
+        .map_err(|e| CommandError::from("请在收藏操作结束后再登录", e))?;
     let user_profile = jm_client
         .login(&username, &password)
         .await
@@ -35,6 +38,9 @@ pub async fn login(
 pub async fn logout(app: AppHandle) -> CommandResult<()> {
     #[cfg(desktop)]
     let mut favorite_account = crate::local_classification::FAVORITE_ACCOUNT.lock().await;
+    #[cfg(desktop)]
+    let _guard = crate::favorites_overview::shared_guard(&app)
+        .map_err(|e| CommandError::from("请在收藏操作结束后再退出", e))?;
     app.get_jm_client().logout();
     // 索引文件按账号分，换账号后不能再用缓存里的 uid
     favorites_index::reset_account_uid();

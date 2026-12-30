@@ -11,27 +11,60 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
+#[cfg(desktop)]
 use crate::{
     account_profiles::AccountProfile, comic_tags,
     downloader::download_task_state::DownloadTaskState, extensions::AppHandleExt,
     jm_client::JmClient, local_classification::FAVORITE_ACCOUNT, responses::GetFavoriteRespData,
-    utils::page_count,
 };
 
+#[cfg(desktop)]
 const VISIBILITY_LIMIT: usize = 2000;
 mod archive;
-use archive::{with_local_tags, Archive};
-const FILE_NAME: &str = "favorites-overview-v2.json";
+#[cfg(desktop)]
+pub(crate) mod bookmarks;
+#[cfg(desktop)]
+pub(crate) mod cross;
+pub(crate) mod notes;
+pub(crate) mod changes;
+#[cfg(desktop)]
+pub(crate) mod removal;
+#[cfg(desktop)]
+mod scan;
+#[cfg(desktop)]
+pub(crate) mod single;
+#[cfg(desktop)]
+pub(crate) mod thumbnails;
+use archive::Archive;
+#[cfg(desktop)]
+use archive::with_local_tags;
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod mobile;
+#[cfg(desktop)]
+pub(crate) use changes::{record_current, shared_guard};
+#[cfg(desktop)]
+const FILE_NAME: &str = "favorites-overview-v3.json";
+#[cfg(desktop)]
+const PREVIOUS_FILE: &str = "favorites-overview-v2.json";
+#[cfg(desktop)]
 const LEGACY_FILE: &str = "favorites-overview.json";
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Overview {
+    #[serde(default)]
+    epoch: String,
+    #[serde(default)]
+    hidden: BTreeSet<i64>,
+    #[serde(default)]
+    changes: changes::Changes,
+    #[serde(default)]
+    notes: notes::Notes,
     accounts: BTreeMap<String, AccountSnapshot>,
     tags: BTreeMap<i64, Vec<String>>,
     #[serde(skip)]
-    imported: BTreeMap<String, crate::local_classification::Classification>,
+    imported: BTreeMap<String, crate::classification_model::Classification>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -45,7 +78,7 @@ struct AccountSnapshot {
     comics: BTreeMap<i64, Membership>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Membership {
     title: String,
     author: String,
@@ -54,14 +87,19 @@ struct Membership {
     confirmed: bool,
 }
 
+#[cfg(desktop)]
 fn read_file(path: &Path) -> eyre::Result<Overview> {
     let file = File::open(path)?;
     ensure!(file.metadata()?.len() <= MAX_BYTES, "收藏档案文件过大");
+    decode(BufReader::new(file))
+}
+
+fn decode(reader: impl std::io::Read) -> eyre::Result<Overview> {
     let json: serde_json::Value =
-        serde_json::from_reader(BufReader::new(file)).wrap_err("收藏档案格式无法读取")?;
+        serde_json::from_reader(reader).wrap_err("收藏档案格式无法读取")?;
     let overview: Overview = match json["version"].as_u64() {
         Some(1) => serde_json::from_value(json)?,
-        Some(2) => serde_json::from_value::<Archive>(json)?.into_overview()?,
+        Some(2 | 3) => serde_json::from_value::<Archive>(json)?.into_overview()?,
         _ => return Err(eyre::eyre!("当前版本无法读取此收藏档案")),
     };
     ensure!(
@@ -78,12 +116,18 @@ fn read_file(path: &Path) -> eyre::Result<Overview> {
     Ok(overview)
 }
 
+#[cfg(desktop)]
 fn load(directory: &Path) -> eyre::Result<Overview> {
     let current = directory.join(FILE_NAME);
     let path = if current.try_exists()? {
         current
     } else {
-        directory.join(LEGACY_FILE)
+        let previous = directory.join(PREVIOUS_FILE);
+        if previous.try_exists()? {
+            previous
+        } else {
+            directory.join(LEGACY_FILE)
+        }
     };
     match read_file(&path) {
         Err(error)
@@ -112,9 +156,8 @@ fn write_file(path: &Path, overview: &Archive) -> eyre::Result<()> {
     Ok(())
 }
 
-fn update(app: &AppHandle, change: impl FnOnce(&mut Overview)) -> eyre::Result<Archive> {
-    let profile = app.state::<AccountProfile>();
-    let directory = profile.shared_data_dir();
+#[cfg(desktop)]
+fn lock_archive(directory: &Path) -> eyre::Result<File> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
@@ -122,6 +165,14 @@ fn update(app: &AppHandle, change: impl FnOnce(&mut Overview)) -> eyre::Result<A
         .truncate(false)
         .open(directory.join("favorites-overview.lock"))?;
     lock.lock()?;
+    Ok(lock)
+}
+
+#[cfg(desktop)]
+fn update(app: &AppHandle, change: impl FnOnce(&mut Overview)) -> eyre::Result<Archive> {
+    let profile = app.state::<AccountProfile>();
+    let directory = profile.shared_data_dir();
+    let lock = lock_archive(directory)?;
     let mut overview = load(directory)?;
     change(&mut overview);
     let mut archive = Archive::from_overview(overview)?;
@@ -148,6 +199,9 @@ fn merge_account(older: AccountSnapshot, mut latest: AccountSnapshot) -> Account
 }
 
 fn insert_account(overview: &mut Overview, uid: String, mut snapshot: AccountSnapshot) {
+    let previous: Vec<_> = overview.notes.keys().copied().filter(|id| {
+        overview.accounts.get(&uid).is_some_and(|a| a.comics.contains_key(id))
+    }).collect();
     if let Some(old) = overview.accounts.remove(&uid) {
         snapshot = if snapshot.synced_at >= old.synced_at {
             merge_account(old, snapshot)
@@ -156,8 +210,12 @@ fn insert_account(overview: &mut Overview, uid: String, mut snapshot: AccountSna
         };
     }
     overview.accounts.insert(uid, snapshot);
+    for id in previous {
+        notes::remove_if_absent(overview, id);
+    }
 }
 
+#[cfg(desktop)]
 fn current_archive(app: &AppHandle) -> eyre::Result<Archive> {
     let profile = app.state::<AccountProfile>();
     let mut archive = Archive::from_overview(load(profile.shared_data_dir())?)?;
@@ -165,103 +223,29 @@ fn current_archive(app: &AppHandle) -> eyre::Result<Archive> {
     Ok(archive)
 }
 
+#[cfg(desktop)]
 #[tauri::command(async)]
 pub(crate) fn get_favorites_overview(app: AppHandle) -> Result<Archive, String> {
     current_archive(&app).map_err(|err| err.to_string())
 }
 
-fn append_page(
-    response: GetFavoriteRespData,
-    comics: &mut BTreeMap<i64, Membership>,
-    seen: &mut BTreeSet<i64>,
-    folder_id: i64,
-    offset: usize,
-) -> eyre::Result<()> {
-    for (index, comic) in response.list.into_iter().enumerate() {
-        let id: i64 = comic.id.parse().wrap_err("收藏列表包含无效的漫画编号")?;
-        ensure!(id > 0, "收藏列表包含无效的漫画编号");
-        ensure!(seen.insert(id), "同步期间收藏列表顺序发生变化，请重试");
-        let membership = comics.entry(id).or_insert_with(|| Membership {
-            title: comic.name,
-            author: comic.author,
-            folders: BTreeSet::new(),
-            rank: None,
-            confirmed: true,
-        });
-        if folder_id == 0 {
-            membership.rank = Some(offset + index);
-        } else {
-            membership.folders.insert(folder_id);
-        }
-    }
-    Ok(())
+#[cfg(desktop)]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncResult {
+    #[serde(flatten)]
+    archive: Archive,
+    sync_report: scan::Report,
 }
 
-async fn scan_folder(
-    client: &JmClient,
-    domain: &str,
-    uid: &str,
-    folder_id: i64,
-    first: GetFavoriteRespData,
-    comics: &mut BTreeMap<i64, Membership>,
-) -> eyre::Result<bool> {
-    let count = first.count;
-    let total: i64 = first.total.parse().wrap_err("无法读取收藏数量")?;
-    ensure!(
-        first.folder_list.iter().all(|folder| folder.uid == uid),
-        "收藏夹所属账号发生变化"
-    );
-    ensure!(total >= 0 && (total == 0 || count > 0), "收藏分页信息无效");
-    let first_ids: Vec<_> = first.list.iter().map(|comic| comic.id.clone()).collect();
-    let mut seen = BTreeSet::new();
-    append_page(first, comics, &mut seen, folder_id, 0)?;
-    let visible = total.min(VISIBILITY_LIMIT as i64);
-    let pages = if visible > 0 {
-        page_count(visible, count)
-    } else {
-        1
-    };
-    for page in 2..=pages {
-        let response = client
-            .get_verified_favorite_page(domain, folder_id, page)
-            .await?;
-        ensure!(
-            response.count == count && response.total.parse::<i64>()? == total,
-            "同步期间收藏数量发生变化，请重试"
-        );
-        ensure!(
-            response.folder_list.iter().all(|folder| folder.uid == uid),
-            "同步期间登录账号发生变化"
-        );
-        let offset = seen.len();
-        if response.list.is_empty() {
-            break;
-        }
-        append_page(response, comics, &mut seen, folder_id, offset)?;
-    }
-    if pages > 1 {
-        let latest = client
-            .get_verified_favorite_page(domain, folder_id, 1)
-            .await?;
-        ensure!(
-            latest.total.parse::<i64>()? == total
-                && latest
-                    .list
-                    .iter()
-                    .map(|comic| &comic.id)
-                    .eq(first_ids.iter()),
-            "同步期间收藏列表发生变化，请重试"
-        );
-    }
-    Ok(total >= VISIBILITY_LIMIT as i64 || seen.len() != total as usize)
-}
-
+#[cfg(desktop)]
 #[tauri::command]
 pub(crate) async fn sync_favorites_overview(
     app: AppHandle,
     account_uid: String,
-) -> Result<Archive, String> {
+) -> Result<SyncResult, String> {
     let sync = async {
+        let _guard = shared_guard(&app)?;
         let account = FAVORITE_ACCOUNT.lock().await;
         account.require(&account_uid)?;
         let id = account_uid.parse::<u64>().wrap_err("无法读取账号编号")?;
@@ -270,35 +254,12 @@ pub(crate) async fn sync_favorites_overview(
         let profile = client.get_user_profile().await?;
         ensure!(profile.uid == account_uid, "登录账号发生变化，请重试");
         let domain = client.verified_favorite_line(&account_uid).await?;
-        let first = client.get_verified_favorite_page(&domain, 0, 1).await?;
-        ensure!(
-            first
-                .folder_list
-                .iter()
-                .all(|folder| folder.uid == account_uid),
-            "无法确认收藏夹所属账号"
-        );
-        let folders = first
-            .folder_list
-            .iter()
-            .filter_map(|folder| {
-                let id = folder.fid.parse::<i64>().ok().filter(|id| *id > 0)?;
-                Some((id, folder.name.clone()))
-            })
-            .collect::<BTreeMap<_, _>>();
-        let mut comics = BTreeMap::new();
-        let mut limited =
-            scan_folder(&client, &domain, &account_uid, 0, first, &mut comics).await?;
-        // 某些收藏夹能显示“全部收藏”列表之外的条目。
-        for &id in folders.keys() {
-            let first = client.get_verified_favorite_page(&domain, id, 1).await?;
-            limited |= scan_folder(&client, &domain, &account_uid, id, first, &mut comics).await?;
-        }
-        limited |= comics.values().any(|entry| entry.rank.is_none());
-        ensure!(
-            client.favorite_line_matches(&domain, &account_uid).await,
-            "同步期间登录状态发生变化"
-        );
+        let scan::Scan {
+            folders,
+            comics,
+            report,
+        } = scan::download(&app, &client, &domain, &account_uid).await?;
+        let limited = report.limited;
         let synced_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)?
             .as_millis()
@@ -307,8 +268,12 @@ pub(crate) async fn sync_favorites_overview(
             .keys()
             .filter_map(|&id| comic_tags::cached(&app, id).map(|tags| (id, tags)))
             .collect::<Vec<_>>();
-        update(&app, |overview| {
+        let archive = update(&app, |overview| {
             overview.tags.extend(tags);
+            let key = id.to_string();
+            if let Some(changes) = overview.changes.get_mut(&key) {
+                changes.retain(|cid, c| !comics.contains_key(cid) && (!c.present || limited));
+            }
             insert_account(
                 overview,
                 id.to_string(),
@@ -320,11 +285,16 @@ pub(crate) async fn sync_favorites_overview(
                     comics,
                 },
             );
+        })?;
+        Ok(SyncResult {
+            archive,
+            sync_report: report,
         })
     };
     sync.await.map_err(|error: eyre::Report| error.to_string())
 }
 
+#[cfg(desktop)]
 #[tauri::command(async)]
 pub(crate) fn transfer_favorites_overview_file(
     app: AppHandle,
@@ -363,24 +333,16 @@ pub(crate) fn transfer_favorites_overview_file(
             return Ok(Some(overview));
         }
         let imported = read_file(&path)?;
+        let _guard = shared_guard(&app)?;
         update(&app, |overview| {
-            for (id, tags) in imported.tags {
-                overview.tags.entry(id).or_insert(tags);
-            }
-            for (uid, snapshot) in imported.accounts {
-                insert_account(overview, uid, snapshot);
-            }
-            for (uid, mut library) in imported.imported {
-                let existing = overview.imported.entry(uid).or_default();
-                existing.tags.append(&mut library.tags);
-                existing.comics.append(&mut library.comics);
-            }
+            changes::merge_import(overview, imported);
         })
         .map(Some)
     };
     transfer().map_err(|error| error.to_string())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub(crate) async fn queue_favorites_overview_download(
     app: AppHandle,
@@ -421,6 +383,7 @@ pub(crate) async fn queue_favorites_overview_download(
     queue.await.map_err(|error: eyre::Report| error.to_string())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub(crate) async fn fetch_favorites_overview_tags(
     app: AppHandle,

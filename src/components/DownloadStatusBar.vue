@@ -67,8 +67,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    class="flex items-center gap-3 px-2 h-7 text-xs cursor-pointer select-none hover:bg-gray-1 shrink-0"
+  <button type="button" class="transfer-bar" :aria-expanded="expanded" :title="t('statusBar.toggleTitle')"
     @click="expanded = !expanded">
     <n-icon size="14">
       <PhDownloadSimple />
@@ -86,5 +85,29 @@ onUnmounted(() => {
       <PhCaretUp v-if="expanded" />
       <PhCaretDown v-else />
     </n-icon>
-  </div>
+  </button>
 </template>
+
+<style scoped>
+.transfer-bar {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--shell-dim);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.transfer-bar:hover { background: var(--shell-hover); }
+.transfer-bar:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: -2px; }
+@media (max-width: 800px) {
+  .transfer-bar { padding-inline: 10px; gap: 8px; }
+}
+</style>

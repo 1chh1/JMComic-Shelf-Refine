@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { NDialog, NModal } from 'naive-ui'
+import UtilityDrawer from '../desktop/UtilityDrawer.vue'
+import { useI18n } from '../i18n.ts'
+const { t } = useI18n()
 import AboutContent from './AboutContent.vue'
 
 const showing = defineModel<boolean>('showing', { required: true })
 </script>
 
 <template>
-  <n-modal v-model:show="showing">
-    <n-dialog :showIcon="false" @close="showing = false">
-      <about-content />
-    </n-dialog>
-  </n-modal>
+  <UtilityDrawer v-model:showing="showing" :title="t('app.about')">
+    <div class="p-6"><AboutContent /></div>
+  </UtilityDrawer>
 </template>

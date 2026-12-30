@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { PhMagnifyingGlass } from '@phosphor-icons/vue'
+import LocalBooks from '../components/LocalBooks.vue'
+import BrowseLayout from '../components/BrowseLayout.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { NAlert, NButton, NEmpty, NInput, NModal, NSpace, NSpin, NTag, useDialog } from 'naive-ui'
+import { NAlert, NButton, NEmpty, NInput, NModal, NSpace, NSpin, NPagination, useDialog } from 'naive-ui'
 import { useI18n } from '../i18n.ts'
 import { classificationScope, openClassificationEditor } from '../localClassification.ts'
-import { openComicDetail } from '../openComicDetail.ts'
 import { useStore } from '../store.ts'
 
 const { t } = useI18n()
@@ -21,10 +23,20 @@ const error = ref('')
 const editError = ref('')
 
 const allComics = computed(() => classification.value?.comics ?? [])
+const query = ref('')
+const page = ref(1)
+const results = ref<HTMLElement>()
 const shownComics = computed(() => {
-  const filter = activeTag.value
-  return allComics.value.filter((comic) => filter === undefined || comic.tags.includes(filter))
+  const q = query.value.trim().toLowerCase()
+  return allComics.value.filter(comic =>
+    (!activeTag.value || comic.tags.includes(activeTag.value)) &&
+    (!q || [comic.title, comic.author, 'JM' + comic.id, ...comic.tags].join(' ').toLowerCase().includes(q)))
 })
+const pageBooks = computed(() => shownComics.value.slice((page.value - 1) * 40, page.value * 40)
+  .map(comic => ({ ...comic, name: comic.title })))
+watch([activeTag, query], () => { page.value = 1; results.value?.scrollTo(0, 0) })
+watch(page, () => results.value?.scrollTo(0, 0))
+watch(shownComics, rows => { page.value = Math.min(page.value, Math.max(1, Math.ceil(rows.length / 40))) })
 const tags = computed(() => {
   const counts = new Map<string, number>()
   for (const comic of allComics.value) {
@@ -120,7 +132,7 @@ function confirmDelete() {
 </script>
 
 <template>
-  <section class="mx-auto max-w-4xl p-3">
+  <section class="local-classification p-3">
     <div class="mb-3 text-xs opacity-65">
       {{
         store.userProfile === undefined
@@ -134,7 +146,11 @@ function confirmDelete() {
     </n-alert>
     <n-empty v-if="accountUid === null" class="py-9" :description="t('classification.needLogin')" />
     <n-spin v-else :show="loading">
-      <div class="flex flex-wrap items-center gap-2 mb-3">
+      <div class="classification-body">
+      <nav class="class-tags">
+        <n-button size="small" secondary type="primary" :disabled="classification === undefined" @click="editTag()">
+          + {{ t('classification.newTag') }}
+        </n-button>
         <n-button size="small" :type="activeTag === undefined ? 'primary' : 'default'" @click="activeTag = undefined">
           {{ t('classification.all', { count: allComics.length }) }}
         </n-button>
@@ -146,11 +162,13 @@ function confirmDelete() {
           @click="activeTag = tag.name">
           {{ tag.name }} · {{ tag.count }}
         </n-button>
-      </div>
-      <div class="flex flex-wrap gap-2 mb-4">
-        <n-button size="small" secondary :disabled="classification === undefined" @click="editTag()">
-          {{ t('classification.newTag') }}
-        </n-button>
+      </nav>
+      <div class="class-main">
+      <div class="resource-tools">
+        <n-input v-model:value="query" class="flex-1 min-w-30" size="small" clearable :placeholder="t('shelf.search')">
+          <template #prefix><PhMagnifyingGlass /></template>
+        </n-input>
+        <BrowseLayout />
         <n-button v-if="activeTag !== undefined" size="small" @click="editTag(activeTag)">
           {{ t('classification.rename') }}
         </n-button>
@@ -158,42 +176,18 @@ function confirmDelete() {
           {{ t('classification.deleteTag') }}
         </n-button>
       </div>
-      <n-empty
-        v-if="!loading && !error && shownComics.length === 0"
-        class="py-9"
-        :description="t(activeTag === undefined ? 'classification.empty' : 'classification.emptyTag')" />
-      <ul v-else class="m-0 p-0 list-none flex flex-col gap-2">
-        <li v-for="comic in shownComics" :key="comic.id" class="border border-solid border-current/15 rounded-md p-3">
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <button
-                type="button"
-                class="text-left bg-transparent border-none p-0 font-semibold text-inherit cursor-pointer break-words hover:text-blue-5"
-                @click="openComicDetail(comic.id)">
-                {{ comic.title || `JM${comic.id}` }}
-              </button>
-              <div class="mt-1 text-xs opacity-65">
-                JM{{ comic.id }}
-                <span v-if="comic.author">· {{ comic.author }}</span>
-              </div>
-            </div>
-            <div class="flex gap-1 shrink-0">
-              <n-button
-                size="tiny"
-                :loading="store.isOpeningReader({ comicId: comic.id })"
-                @click="store.openReader({ comicId: comic.id })">
-                {{ t('comic.read') }}
-              </n-button>
-              <n-button size="tiny" @click="openClassificationEditor(comic.id, comic.title, comic.author)">
-                {{ t('classification.editComic') }}
-              </n-button>
-            </div>
-          </div>
-          <div class="mt-2 flex flex-wrap gap-1">
-            <n-tag v-for="tag in comic.tags" :key="tag" size="small" :bordered="false">{{ tag }}</n-tag>
-          </div>
-        </li>
-      </ul>
+      <div class="class-results" ref="results">
+        <n-empty v-if="!loading && !error && !shownComics.length" class="py-9"
+          :description="query ? t('shelf.none') : t(activeTag === undefined ? 'classification.empty' : 'classification.emptyTag')" />
+        <LocalBooks :active="store.currentTabName === 'classification'" :books="pageBooks" @filter="activeTag = $event" v-slot="{ book }">
+          <n-button size="tiny" :loading="store.isOpeningReader({ comicId: book.id })"
+            @click="store.openReader({ comicId: book.id })">{{ t('comic.read') }}</n-button>
+          <n-button size="tiny" @click="openClassificationEditor(book.id, book.name, book.author)">{{ t('classification.editComic') }}</n-button>
+        </LocalBooks>
+      </div>
+      <n-pagination v-if="shownComics.length > 40" v-model:page="page" :item-count="shownComics.length" :page-size="40" :page-slot="5" />
+      </div>
+      </div>
     </n-spin>
     <n-modal
       v-model:show="tagEditor"
@@ -220,3 +214,22 @@ function confirmDelete() {
     </n-modal>
   </section>
 </template>
+
+<style scoped>
+.local-classification { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }
+.local-classification :deep(.n-spin-container) { flex: 1; min-height: 0; }
+.local-classification :deep(.n-spin-content) { height: 100%; }
+.classification-body { height: 100%; display: flex; gap: 15px; }
+.class-tags, .class-main { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.class-tags { width: clamp(148px, 16vw, 220px); flex: none; padding: 8px; border-radius: 12px; background: var(--shell-side); overflow: auto; }
+.class-tags :deep(.n-button) { justify-content: flex-start; min-height: 32px; height: auto; padding: 7px 10px; border-radius: 8px; }
+.class-tags :deep(.n-button__content) { white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.4; }
+.class-main { flex: 1; }
+.class-results { overflow: auto; flex: 1; }
+@media(max-width: 820px) {
+  .classification-body { flex-direction: column; gap: 6px; }
+  .class-main { min-height: 0; }
+  .class-tags { width: auto; flex-direction: row; flex-wrap: wrap; max-height: 120px; }
+  .class-tags :deep(.n-button) { max-width: 100%; }
+}
+</style>

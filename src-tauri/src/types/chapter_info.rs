@@ -74,6 +74,9 @@ impl ChapterInfo {
         let chapter_json = serde_json::to_string_pretty(&chapter_info)
             .wrap_err("将ChapterInfo序列化为json失败")?;
 
+        #[cfg(mobile)]
+        crate::mobile_resources::atomic(&metadata_path,chapter_json.as_bytes())?;
+        #[cfg(desktop)]
         std::fs::write(&metadata_path, chapter_json)
             .wrap_err(format!("写入文件`{}`失败", metadata_path.display()))?;
 

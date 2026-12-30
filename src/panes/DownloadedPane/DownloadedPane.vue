@@ -2,7 +2,8 @@
 import { CommandError, Comic, Result, commands } from '../../bindings.ts'
 import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import DownloadedComicCard from './components/DownloadedComicCard.vue'
-import { PhFolderOpen } from '@phosphor-icons/vue'
+import BrowseLayout from '../../components/BrowseLayout.vue'
+import { PhFolderOpen, PhMagnifyingGlass } from '@phosphor-icons/vue'
 import { useStore } from '../../store.ts'
 import { useGridColumns } from '../../comicGrid.ts'
 import LoadingSpinner from '../../components/LoadingSpinner.vue'
@@ -13,7 +14,6 @@ import {
   NIcon,
   NInput,
   NInputGroup,
-  NInputGroupLabel,
   NPagination,
   NPopover,
   NRadioButton,
@@ -110,6 +110,12 @@ watch([tagStats, favoriteAuthorItems], () => {
   }
 })
 
+const query = ref('')
+watch([query, selectedFilters], () => {
+  currentPage.value = 1
+  checkedIds.value.clear()
+  listRef.value?.scrollTo(0, 0)
+})
 const PAGE_SIZE = 40
 // 当前页码
 const currentPage = ref<number>(1)
@@ -122,12 +128,12 @@ const pageCount = computed<number>(() => {
 })
 // 筛选后的漫画（没选就是全部），多个筛选项之间是「且」
 const filteredComics = computed<Comic[]>(() => {
-  if (selectedFilters.value.length === 0) {
-    return store.downloadedComics
-  }
-  return store.downloadedComics.filter((comic) =>
-    selectedFilters.value.every((key) => comicMatchesFilter(comic, key)),
-  )
+  const q = query.value.trim().toLowerCase()
+  if (!q && !selectedFilters.value.length) return store.downloadedComics
+  return store.downloadedComics.filter(comic =>
+    (!q || [comic.name, 'JM' + comic.id, ...comic.author].join(' ').toLowerCase().includes(q)) &&
+    selectedFilters.value.every(key => comicMatchesFilter(comic, key)))
+
 })
 // 当前页的漫画
 const currentPageComics = computed<Comic[]>(() => {
@@ -359,16 +365,13 @@ function useDropdown() {
 </script>
 
 <template>
-  <div v-if="store.config !== undefined" class="h-full flex flex-col">
-    <div class="flex gap-1 box-border px-2 pt-2">
+  <div v-if="store.config !== undefined" class="h-full flex flex-col box-border px-3 py-2 gap-2">
+    <div class="resource-tools">
       <n-radio-group v-model:value="localLibrarySource" size="small">
         <n-radio-button value="DownloadDir">{{ t('settings.download.dir') }}</n-radio-button>
         <n-radio-button value="ExportDir">{{ t('settings.export.dir') }}</n-radio-button>
       </n-radio-group>
-      <n-input-group>
-        <n-input-group-label size="small">
-          {{ fromExportDir ? t('settings.export.dir') : t('settings.download.dir') }}
-        </n-input-group-label>
+      <n-input-group class="flex-1 min-w-32">
         <!-- 只读展示：改目录请去设置页 -->
         <n-input :value="currentDir" size="small" readonly />
         <n-button class="w-10" size="small" @click="showCurrentDirInFileManager">
@@ -383,7 +386,11 @@ function useDropdown() {
       <update-exported-comics-button v-else />
     </div>
     <!-- 标签云：悬浮窗口，不占列表高度；点标签累加筛选 -->
-    <div class="flex gap-2 items-center px-2 pt-1 select-none">
+    <div class="resource-tools">
+      <n-input v-model:value="query" clearable class="flex-1 min-w-36" size="small" :placeholder="t('shelf.search')">
+        <template #prefix><PhMagnifyingGlass /></template>
+      </n-input>
+      <n-button v-if="selectedFilters.length" size="tiny" @click="selectedFilters = []">{{ t('search.resetFilters') }} · {{ selectedFilters.length }}</n-button>
       <n-popover
         v-model:show="tagsExpanded"
         trigger="click"
@@ -449,14 +456,17 @@ function useDropdown() {
           </div>
         </div>
       </n-popover>
+      <BrowseLayout />
     </div>
-    <div class="flex gap-2 items-center px-2 select-none">
-      <template v-if="!fromExportDir">
-        <n-button class="ml-auto" type="primary" size="small" @click="exportCbz">
+    <div v-if="!fromExportDir" class="flex gap-2 items-center flex-wrap" :class="{ 'selection-bar': checkedIds.size }">
+        <n-button size="tiny" quaternary :disabled="loading || !currentPageComics.length"
+          @click="checkedIds = new Set(currentPageComics.map(c => c.id))">{{ t('libraryUI.page') }}</n-button>
+        <n-button v-if="checkedIds.size" size="tiny" @click="clearChecked">{{ t('shelf.clear') }}</n-button>
+        <span class="text-xs">{{ t('favorite.selected', { count: checkedIds.size }) }}</span>
+        <n-button class="ml-auto" type="primary" size="small" :disabled="!checkedIds.size || loading" @click="exportCbz">
           {{ t('downloaded.exportCbz') }}
         </n-button>
-        <n-button type="primary" size="small" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
-      </template>
+        <n-button type="primary" size="small" :disabled="!checkedIds.size || loading" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
     </div>
     <div v-if="loading" class="flex flex-col items-center gap-3 py-16 text-orange">
       <loading-spinner :size="14" />
@@ -468,7 +478,7 @@ function useDropdown() {
       v-show="!loading"
       :class="[
         'overflow-auto box-border px-2 downloaded-pane-list mb-2',
-        store.comicLayout === 'list' ? 'flex flex-col' : 'grid gap-2 content-start',
+        store.comicLayout === 'list' ? 'flex flex-col' : 'grid browse-grid content-start',
       ]"
       :style="store.comicLayout === 'grid' ? gridStyle : undefined"
       @click="clearChecked"
@@ -486,6 +496,7 @@ function useDropdown() {
         :from-export-dir="fromExportDir"
         :checkbox-checked="checkboxChecked"
         :handle-click="handleCardClick"
+        @toggle="handleCheckboxClick"
         @read="openReader"
         @deleted="handleComicDeleted" />
     </div>
@@ -514,6 +525,6 @@ function useDropdown() {
 }
 
 .downloaded-pane-list .selected {
-  @apply bg-[rgb(204,232,255)];
+  background: var(--shell-tint);
 }
 </style>

@@ -4,23 +4,57 @@
 
 # JMComic Shelf Refine
 
-**Windows 桌面版 · 多账号收藏管理、图片超分与本地画廊**
+**Windows 7.4.2 · Android 8.4.2**
 
-[下载最新版本](https://github.com/1chh1/JMComic-Shelf-Refine/releases/latest) · [使用与备份](#数据与备份) · [从源码构建](#从源码构建) · [上游项目](https://github.com/Slumber999/JMComic-Shelf)
+[Windows x64 下载](https://github.com/1chh1/JMComic-Shelf-Refine/releases/download/windows-7.4.2-android-8.4.2/JMComic-Shelf-Refine-v7.4.2-Windows-x64.exe) · [Android ARM64 下载](https://github.com/1chh1/JMComic-Shelf-Refine/releases/download/windows-7.4.2-android-8.4.2/JMComic-Shelf-Refine-v8.4.2-Android-arm64-login-fix.apk) · [发行说明与校验值](https://github.com/1chh1/JMComic-Shelf-Refine/releases/latest) · [上游项目](https://github.com/Slumber999/JMComic-Shelf)
 
 </div>
 
-Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非官方桌面分支，保留了原项目的漫画搜索、排行榜、每周连载、收藏夹索引、漫画与小说阅读、下载任务、本地书库以及 CBZ / PDF 导出等功能。
+Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非官方扩展分支。保留搜索、排行榜、每周必看、连载、收藏夹、漫画和小说阅读、下载与本地书库。桌面端适合整理多个账号的大型收藏库，手机端适合快速浏览、离线阅读和手动导入桌面资料。
 
-这个版本重点解决两个问题。**多个账号收藏了同一本漫画，怎样只下载一次？阅读时遇到小字或想单独留下的一页，怎样看清、保存并找到出处？**
+## 选择安装包
 
-## 快速开始
+| 平台 | 安装和升级 | 本次更新 |
+|---|---|---|
+| Windows x64 | 下载 EXE 后直接启动。需要 WebView2 运行时。升级前退出旧版，保留原程序和数据备份。 | 收藏夹刷新改为只读，取消为刷新而对固定作品执行的两次收藏切换。 |
+| Android ARM64 | Android 7.0 及以上，下载 APK 安装。已有同签名版本请优先覆盖安装。 | 包含 8.4.2 登录框明暗主题修复、档案重建和安全恢复，移除 AI 输入栏的追问示例。 |
 
-在 [Releases](https://github.com/1chh1/JMComic-Shelf-Refine/releases) 下载 Windows x64 的 `.exe`，双击运行，无需解压源码或安装开发工具。程序使用 Microsoft Edge WebView2。如果系统缺少运行环境，可从 [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 Evergreen Runtime。
+本项目的 Windows 和 Android 独立编号。早期公开发行的 Windows **v10.0.0** 后来调整了编号规则，**7.4.2 是更新的桌面版**。Android 文件名中的 login-fix 表示已包含登录框修复，与原 8.4.2 的版本代码相同。若系统不允许同版本覆盖，请勿为此卸载或清除应用数据。
 
-已有桌面版用户请先退出原有窗口并备份重要数据。Refine 沿用原有多账号数据目录，移动 EXE 不会移动账号数据。同一账号再次启动会唤起已有窗口。
+## 两端功能对照
 
-## 多账号收藏管理
+| 功能 | Windows | Android |
+|---|---|---|
+| 多账号 | 独立窗口、账号隔离、跨账号收藏 | 加密保存会话、快捷切换、指定账号收藏 |
+| 收藏总览 | 按账号同步、去重、指定账号取消、智能清理、导入导出 | 导入桌面档案、来源筛选、重复与待确认查看、单本加入 |
+| 个人资料 | 自定义标签、别名、简介及本地搜索 | 可离线查看和编辑，手机修改仅保存在本机 |
+| 阅读 | 详情抽屉、右键菜单、三色书签、缩放拖动、图片超分 | 五栏滑动导航、深色模式、音量键翻页、长按保存原图 |
+| 本地资源 | 下载、画廊、裁剪另存、临时收藏、CBZ / PDF 导出 | 下载任务、离线漫画、画廊、临时收藏和阅读历史 |
+| AI 辅助搜索 | 本地、在线、综合、个性化推荐、多轮追问、向量建库 | 四种模式、追问、相似作品、导入桌面向量索引 |
+| 以图搜源 | 独立受限窗口或外部浏览器 | 外部浏览器，复制标题后回到应用粘贴、清洗、确认搜索 |
+
+## 从电脑迁移收藏到手机
+
+1. 在桌面各账号打开「收藏总览」并手动同步。按需要补充标签、别名和简介，然后导出收藏总览 JSON。
+2. 将 JSON 传到手机，在「书架 → 收藏总览 → 导入桌面档案」选择文件，核对新增、重合、移除数量后确认。支持 v1、v2、v3 档案，最大 64 MiB。
+3. 日常更新用普通合并。手机修改过的标签和备注受到保护，较新的完整快照可能移除旧来源。导入只处理本地资料，不会登录档案中的账号，也不会修改服务器收藏。
+
+> **同步异常时才使用「清空本地档案并重新导入」。** 两次确认后用所选档案替换手机全部账号的总览，手机独有的记录和编辑会丢失。登录会话、下载、画廊和临时收藏保留。手机资料不会自动传回电脑。
+
+## 搜索与隐私
+
+- 普通搜索无需配置模型。AI 云端服务按需启用，使用兼容 OpenAI 接口的 HTTPS 地址，聊天和 Embedding 分别配置密钥。云端请求可能收费。请先检查服务商和允许发送的字段，个人简介可能含敏感信息。
+- 手机云端解析可发送最近最多三次提问，向量查询按需发送检索词。在线模式会把搜索词提交给站点。最近十条提问在本机按账号保存，点击会用当前设置重新请求，可能再次计费。
+- 手机使用向量检索时，先导入收藏总览，再按桌面配置相同的服务地址、模型和维度，选择桌面共享数据目录中的 `semantic-v1/active.rvi`。仅使用与当前作品内容匹配的记录，索引最大 64 MiB。
+- 以图搜源由用户自行向第三方网站上传图片。请确认图片可以分享，再复制搜索结果标题回填。
+
+## Android 安全与恢复
+
+「我的 → 安全与恢复」可独立重置全部登录会话或全部模型密钥。前者需要逐个重新登录，待核对的收藏操作记录也会清除，建议先核实服务器状态。后者需要重新填写聊天和向量密钥，保留服务地址、模型设置和索引。两项均需二次确认，均保留本机收藏总览与阅读资料。
+
+## 桌面端多账号收藏管理
+
+**跨账号收藏** 可指定目标账号并查看收藏数量。总览已记录其他来源时会提示重复。**本地隐藏** 只影响总览显示，**同步取消、指定账号取消和智能清理重复收藏** 会改变服务器收藏，请核对目标账号和保留来源。请求结果不明时先刷新核实，避免重复操作。
 
 ### 找出重复收藏，只下载一份
 
@@ -70,17 +104,17 @@ Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非�
 
 | 入口 | 可迁移的内容 | 导入行为 |
 | --- | --- | --- |
-| 收藏总览 → 导出档案 | 去重后的漫画、来源账号、收藏关系、漫画标签和各账号的自定义标签 | 合并到总览，保留来源归属。不会替你登录、写入官方收藏或覆盖当前账号的本地标签库。 |
+| 收藏总览 → 导出档案 | 去重后的漫画、来源账号、收藏关系、漫画标签、各账号的自定义标签、别名和简介 | 合并到总览，保留来源归属。不会替你登录、写入官方收藏或覆盖当前账号的本地标签库。 |
 | 临时收藏 → 导出原版备份 | 临时收藏、单一分组、当前账号已建立的全部收藏索引、漫画标签缓存 | 可导入原版收藏、临时收藏和分组 JSON。预览后按 JM 编号追加到临时清单。分组会合并，漫画标签缓存只支持导出。 |
 | 画廊 → 导出画廊 ZIP | 图片、裁剪副本和来源索引 | 可读 ZIP 或含 `index.json` 与 `images` 的备份文件夹。已存在的条目会跳过。上游按页去重的客户端可能跳过同页的裁剪副本。 |
 
 这些导出文件各自独立。收藏总览档案不包含画廊、临时收藏、登录配置或阅读进度。临时收藏只保存书目，离线阅读请先下载正文。
 
-> **隐私提醒**　收藏档案和画廊备份可能包含账号 UID、收藏记录及图片。请勿公开上传备份、应用数据目录、登录配置、Cookie 或未脱敏的日志。程序运行时在当前 Windows 用户的 AppData 中保存数据。
+> **隐私提醒**　收藏档案和画廊备份可能包含账号 UID、收藏记录及图片。请勿公开上传备份、应用数据目录、登录配置、Cookie 或未脱敏的日志。Windows 版将数据保存在当前用户的 AppData 中。启用「记住密码」会在本机配置中明文保存密码，请避免在共用电脑开启。Android 使用系统 Keystore 保护登录会话和模型密钥。
 
 ## 从源码构建
 
-公开开发分支为 `refine`，`main` 保留 Fork 时的上游代码。此分支只提供 Windows x64 桌面构建。使用 Node.js 22 LTS、pnpm 9.5.0、Rust stable MSVC、Visual Studio C++ 构建工具和 Windows SDK。环境准备可参考 [Tauri Windows 指南](https://v2.tauri.app/start/prerequisites/#windows)。
+公开开发分支为 `refine`，`main` 保留 Fork 时的上游代码。以下命令用于 Windows x64。使用 Node.js 22 LTS、pnpm 9.5.0、Rust stable MSVC、Visual Studio C++ 构建工具和 Windows SDK。环境准备可参考 [Tauri Windows 指南](https://v2.tauri.app/start/prerequisites/#windows)。
 
 ```powershell
 git clone --branch refine https://github.com/1chh1/JMComic-Shelf-Refine.git
@@ -90,6 +124,16 @@ powershell.exe -NoProfile -File .\scripts\build-windows.ps1
 ```
 
 构建产物位于 `src-tauri\target\release\jmcomic-shelf.exe`。构建脚本锁定依赖并替换本机 Rust 路径。首次构建会下载固定版本的 Waifu2x 压缩包并校验 SHA-256。也可以将环境变量 `JM_SHELF_WAIFU_ARCHIVE` 指向同一版本的原始发行压缩包。
+
+### Android ARM64
+
+在 Windows 环境准备 JDK 17、Android SDK 34、Build Tools 34.0.0、NDK 26.1.10909125 和 Rust 目标 `aarch64-linux-android`。安装前端依赖后，在仓库外独立安装 `@tauri-apps/cli@2.5.0`，将 `REFINE_CLI` 设为其 `tauri.js` 绝对路径。设置 `JAVA_HOME`、`ANDROID_HOME`、`NDK_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 后执行：
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\build-android-arm64.ps1
+```
+
+未签名包位于 `src-tauri/gen/android/app/build/outputs/apk/universal/release/`，安装前需用自己的密钥签名。自行签名的构建不能直接覆盖此处发布的签名包。
 
 ## 项目来源与许可
 

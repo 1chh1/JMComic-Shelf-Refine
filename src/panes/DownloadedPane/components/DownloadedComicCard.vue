@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { openComicMenu } from '../../../components/comicActions.ts'
+import BookmarkBadge from '../../../components/BookmarkBadge.vue'
 import { Comic, commands } from '../../../bindings.ts'
 import { showError } from '../../../errors.ts'
 import { useStore } from '../../../store.ts'
@@ -6,7 +8,7 @@ import { PhBookOpen, PhBookmarkSimple, PhFolderOpen, PhTag, PhTrash } from '@pho
 import IconButton from '../../../components/IconButton.vue'
 import AuthorLinks from '../../../components/AuthorLinks.vue'
 import { computed, ref } from 'vue'
-import { useDialog, useMessage } from 'naive-ui'
+import { NCheckbox, useDialog, useMessage } from 'naive-ui'
 import { getProgress, progressLabel } from '../../../reader/progress.ts'
 import { localCoverUrl } from '../../../reader/protocol.ts'
 import { ComicLayout } from '../../../types.ts'
@@ -27,7 +29,7 @@ const props = withDefaults(
   { layout: 'list' },
 )
 
-const emit = defineEmits<{ read: [comic: Comic]; deleted: [comic: Comic] }>()
+const emit = defineEmits<{ read: [comic: Comic]; deleted: [comic: Comic]; toggle: [comic: Comic] }>()
 
 /// 读到哪儿了（存在 localStorage 里，读完会自动刷新）
 const progress = computed(() => getProgress(props.comic.id))
@@ -119,11 +121,15 @@ function onCoverClick(event: MouseEvent) {
 <template>
   <div
     :class="[
-      'relative border border-solid rounded-md p-1',
-      checkboxChecked(comic) ? 'border-blue-5' : 'border-gray-2',
+      'local-inventory relative rounded-md p-1',
+      { tiled: layout === 'grid' },
       layout === 'list' ? 'flex' : 'group flex flex-col',
     ]"
+    @contextmenu="openComicMenu($event, { id: comic.id, title: comic.name, author: comic.author.join('、'),
+      local: comic, directory: comic.comicDownloadDir || undefined })"
     @click="handleClick(comic, $event)">
+    <n-checkbox v-if="!fromExportDir" class="inventory-check" :checked="checkboxChecked(comic)" :aria-label="comic.name"
+      @click.stop @update:checked="emit('toggle', comic)" />
     <img
       :class="
         layout === 'list'
@@ -136,17 +142,17 @@ function onCoverClick(event: MouseEvent) {
       :draggable="false"
       referrerpolicy="no-referrer"
       @click="onCoverClick" />
-    <div class="flex flex-col w-full">
+    <div class="flex flex-col flex-1 min-w-0">
       <span
         :class="[
           'font-bold line-clamp-2 cursor-pointer transition-colors duration-200 hover:text-blue-5',
           layout === 'list' ? 'text-base' : 'text-sm mt-1',
         ]"
         @click="(event) => runAction(event, pickComic)">
-        {{ comic.name }}
+        <BookmarkBadge inline :id="comic.id" />{{ comic.name }}
       </span>
       <author-links
-        class="text-xs text-red"
+        class="text-xs text-gray-500"
         :class="layout === 'list' ? '' : 'truncate'"
         :author="comic.author"
         ctrl-selects />
@@ -198,3 +204,14 @@ function onCoverClick(event: MouseEvent) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.local-inventory { border-bottom: 1px solid var(--shell-line); padding: 7px; gap: 6px; }
+.local-inventory.tiled { padding: 3px; border: none; }
+.local-inventory img { border-radius: 9px; }
+.inventory-check { align-self: center; flex: none; margin-right: 5px; }
+.tiled .inventory-check { position: absolute; z-index: 2; right: 5px; top: 9px; padding: 4px; background: #17171ac9; border-radius: 6px; }
+.tiled.selected img { outline: 2px solid var(--shell-accent); }
+.tiled :deep(.icon-button) { padding: 2px; }
+.tiled .mt-auto, .tiled .ml-auto { gap: 2px; flex-wrap: wrap; }
+</style>

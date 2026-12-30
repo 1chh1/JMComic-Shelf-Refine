@@ -100,6 +100,10 @@ impl SessionCookieStore {
     /// 建存储时先把上次的登录态读回来，七天没启动过会在 session::load 里作废
     fn new(app: Option<AppHandle>) -> Self {
         let restored = app.as_ref().and_then(crate::session::load);
+        Self::with_session(app, restored)
+    }
+
+    fn with_session(app: Option<AppHandle>, restored: Option<crate::session::Restored>) -> Self {
         let jar = Jar::default();
         let mut sessions = std::collections::HashMap::new();
         // 只存 AVS 服务端不认，剩下的 cookie 也要一起放回 jar 里

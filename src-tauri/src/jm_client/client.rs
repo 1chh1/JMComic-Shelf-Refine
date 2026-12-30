@@ -248,6 +248,9 @@ impl JmClient {
     /// 保证应用永远能启动
     pub fn new(app: AppHandle) -> Self {
         // 带了 app，登录态才能落盘、下次启动直接恢复
+        #[cfg(target_os="android")]
+        let cookie_store = Arc::new(SessionCookieStore::new(None));
+        #[cfg(not(target_os="android"))]
         let cookie_store = Arc::new(SessionCookieStore::new(Some(app.clone())));
         let api_client = Arc::new(RwLock::new(create_api_client_or_direct(
             &app,
@@ -266,6 +269,107 @@ impl JmClient {
         }
     }
 
+    /// No fallback to the requesting window's session, automatic login, redirects or retries.
+    #[cfg(any(desktop,target_os="android"))]
+    pub(crate) fn isolated_favorites(
+        &self,
+        restored: crate::session::Restored,
+    ) -> eyre::Result<Self> {
+        let store = Arc::new(SessionCookieStore::with_session(None, Some(restored)));
+        let client = apply_proxy(
+            reqwest::ClientBuilder::new().cookie_provider(store.clone()),
+            &self.app.get_config().read(),
+        )?
+        .https_only(true)
+        .http1_only()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(9))
+        .build()?;
+        let mut isolated = self.clone();
+        isolated.cookie_store = store;
+        #[cfg(target_os="android")]
+        {
+            isolated.relogin_lock = Arc::new(tokio::sync::Mutex::new(()));
+            isolated.session_generation = Arc::new(AtomicU64::new(0));
+            isolated.last_relogin_failure = Arc::new(RwLock::new(None));
+        }
+        isolated.api_client = Arc::new(RwLock::new(
+            reqwest_middleware::ClientBuilder::new(client).build(),
+        ));
+        Ok(isolated)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn overview_line(&self, uid: &str) -> eyre::Result<String> {
+        let mut domains = crate::config::api_line_domains().map(|(_, name)| name);
+        let preferred = self.api_domain();
+        domains.sort_by_key(|d| *d != preferred);
+        for d in domains {
+            if self.favorite_line_matches(d, uid).await {
+                return Ok(d.to_owned());
+            }
+        }
+        Err(eyre!("登录已失效、账号不符或网络不可用"))
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn isolated_favorite_count(&self, uid: &str) -> eyre::Result<u64> {
+        // One profile read returns both the identity and the total, even above the page limit.
+        let mut domains = crate::config::api_line_domains().map(|(_, name)| name);
+        let preferred = self.api_domain();
+        domains.sort_by_key(|d| *d != preferred);
+        for d in domains {
+            if !self.cookie_store.has_session(d) {
+                continue;
+            }
+            let data = self.favorite_request_on_line::<serde_json::Value>(
+                d, reqwest::Method::POST, ApiPath::GetUserProfile, None, None,
+            ).await?;
+            let profile: GetUserProfileRespData = serde_json::from_value(data.clone())?;
+            eyre::ensure!(profile.uid == uid, "账号身份不匹配");
+            return data["album_favorites"].as_u64()
+                .or_else(|| data["album_favorites"].as_str()?.trim().parse().ok())
+                .ok_or_else(|| eyre!("无法读取收藏数"));
+        }
+        Err(eyre!("无可用登录会话"))
+    }
+
+    #[cfg(any(desktop,target_os="android"))]
+    pub(crate) async fn cross_favorite_detail(&self, domain: &str, id: i64) -> eyre::Result<GetComicRespData> {
+        let data: serde_json::Value = self.favorite_request_on_line(
+            domain, reqwest::Method::GET, ApiPath::GetComic, Some(&json!({ "id": id })), None,
+        ).await?;
+        // A missing field must not deserialize to false and authorize a toggle.
+        eyre::ensure!(data["is_favorite"].is_boolean(), "无法确认收藏状态");
+        let book: GetComicRespData = serde_json::from_value(data)?;
+        eyre::ensure!(book.id == id, "漫画编号不符");
+        Ok(book)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn add_once(&self, domain: &str, id: i64) -> eyre::Result<()> {
+        let result: ToggleFavoriteRespData = self.favorite_request_on_line(
+            domain, reqwest::Method::POST, ApiPath::GetFavoriteFolder, None, Some(&json!({"aid":id})),
+        ).await?;
+        eyre::ensure!(result.toggle_type == crate::responses::ToggleType::Add, "收藏结果异常，请核对目标账号");
+        Ok(())
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn remove_once(&self, domain: &str, id: i64) -> eyre::Result<bool> {
+        let result: ToggleFavoriteRespData = self
+            .favorite_request_on_line(
+                domain,
+                reqwest::Method::POST,
+                ApiPath::GetFavoriteFolder,
+                None,
+                Some(&json!({"aid":id})),
+            )
+            .await?;
+        Ok(result.toggle_type == crate::responses::ToggleType::Remove)
+    }
+
     /// 重新加载网络客户端（改了代理之后调用）
     /// - 两个客户端都建成功了才替换，避免出现"一半新一半旧"
     pub fn reload_client(&self) -> eyre::Result<()> {
@@ -277,8 +381,47 @@ impl JmClient {
         Ok(())
     }
 
-    /// 当前该用的 API 域名：运行时换过线就用换过的，否则用配置里选的
+    #[cfg(target_os="android")]
+    pub(crate) fn inner(&self) -> &Self { self }
+
+    #[cfg(target_os="android")]
+    pub(crate) fn mobile_session(&self) -> eyre::Result<crate::session::Restored> {
+        let sessions = self.cookie_store.sessions.read().clone();
+        eyre::ensure!(sessions.len()==1,"会话不唯一");
+        let domain = sessions.keys().next().unwrap().clone();
+        let url = Url::parse(&format!("https://{domain}/"))?;
+        let cookies = self.cookie_store.cookies_text(&url).ok_or_eyre("无登录会话")?;
+        Ok(crate::session::Restored {sessions,cookies:HashMap::from([(domain,cookies)])})
+    }
+
+    #[cfg(target_os="android")]
+    pub(crate) async fn mobile_profile(&self) -> eyre::Result<GetUserProfileRespData> {
+        let domain=self.api_domain();
+        eyre::ensure!(self.cookie_store.has_session(&domain),"会话失效");
+        let data: serde_json::Value = self.favorite_request_on_line(
+            &domain, reqwest::Method::POST, ApiPath::GetUserProfile, None, None,
+        ).await?;
+        let count = data["album_favorites"].as_i64()
+            .or_else(|| data["album_favorites"].as_str()?.trim().parse().ok());
+        let mut profile: GetUserProfileRespData = serde_json::from_value(data)?;
+        profile.album_favorites = count.unwrap_or(-1);
+        profile.photo = format!("https://{IMAGE_DOMAIN}/media/users/{}", profile.photo);
+        Ok(profile)
+    }
+
+    #[cfg(target_os="android")]
+    pub(crate) async fn mobile_toggle_once(&self,domain:&str,id:i64) -> eyre::Result<bool> {
+        let result: ToggleFavoriteRespData=self.favorite_request_on_line(
+            domain,reqwest::Method::POST,ApiPath::GetFavoriteFolder,None,Some(&json!({"aid":id}))).await?;
+        Ok(result.toggle_type==crate::responses::ToggleType::Add)
+    }
+
+    /// Android sessions stay on the verified login domain. Guests retain line failover.
     fn api_domain(&self) -> String {
+        #[cfg(target_os="android")]
+        if let Some(domain)=self.cookie_store.sessions.read().keys().next() {
+            return domain.clone();
+        }
         let configured = self.app.get_config().read().get_api_domain();
         lines::active_api_domain(&configured)
     }
@@ -303,6 +446,10 @@ impl JmClient {
         expect_json: bool,
     ) -> eyre::Result<(StatusCode, String)> {
         let mut candidates = lines::api_line_candidates(&self.api_domain());
+        #[cfg(target_os="android")]
+        if !self.cookie_store.sessions.read().is_empty() {
+            candidates = vec![self.api_domain()];
+        }
         let request_started = jm_now_ms();
         // 「同线路快速重试」整个请求只有一次预算，用完就只剩换线
         let mut retried = false;
@@ -408,6 +555,17 @@ impl JmClient {
                 break (status, body);
             };
 
+            #[cfg(target_os="android")]
+            if status == StatusCode::UNAUTHORIZED {
+                use tauri::{Emitter,Manager};
+                let state=self.app.state::<crate::mobile_accounts::Active>();
+                let active=state.read();
+                if Arc::ptr_eq(&active.1.cookie_store,&self.cookie_store) {
+                    if let Some(uid)=&active.0 {
+                        let _=self.app.emit("mobile-auth-expired",uid);
+                    }
+                }
+            }
             if status == StatusCode::UNAUTHORIZED && self.relogin(generation, domain).await {
                 return self
                     .send_and_read(domain, &method, path, query.as_ref(), form.as_ref(), ts)
@@ -688,6 +846,9 @@ impl JmClient {
         #[cfg(desktop)]
         let _guard = self.relogin_lock.lock().await;
         let domain = self.api_domain();
+        #[cfg(target_os="android")]
+        eyre::ensure!(crate::config::api_line_domains().iter().any(|(_,name)|*name==domain),
+            "请使用内置线路登录");
         self.login_on_domain(&domain, username, password).await
     }
 
@@ -772,6 +933,10 @@ impl JmClient {
     /// 登录态失效时用配置里的账号密码重新登录一次
     /// - 登录态按域名隔离，domain 是这次要登录的线路；换线重登和 401 重登共用同一套冷却
     /// - 返回 false 表示这次没登成（没存账号密码、冷却期内、或者登录又失败了）
+    #[cfg(target_os="android")]
+    async fn relogin(&self, _: u64, _: &str) -> bool { false }
+
+    #[cfg(not(target_os="android"))]
     async fn relogin(&self, generation: u64, domain: &str) -> bool {
         // 等锁的这段时间里这个域名已经登好了，直接重试就行
         if self.cookie_store.has_session(domain)
@@ -1470,23 +1635,24 @@ impl JmClient {
         .await
     }
 
-    #[cfg(desktop)]
     pub(crate) async fn toggle_favorite_for_account(
         &self,
         uid: &str,
         aid: i64,
         desired: Option<bool>,
-    ) -> eyre::Result<bool> {
+    ) -> eyre::Result<(bool, GetComicRespData)> {
         // 验证账号后沿用同一线路，避免在换线时用另一个账号执行 toggle。
         let _relogin = self.relogin_lock.lock().await;
         let domain = self.verified_favorite_line(uid).await?;
+        let comic = self.favorite_detail_on_line(&domain, aid).await?;
+        eyre::ensure!(
+            comic.id == aid && aid > 0 && self.favorite_line_matches(&domain, uid).await,
+            "账号或漫画状态已变化"
+        );
         if let Some(desired) = desired {
-            let current = self.favorite_status_on_line(&domain, aid).await?;
+            let current = comic.is_favorite;
             if current == desired {
-                if !current {
-                    eyre::ensure!(self.favorite_line_matches(&domain, uid).await, "登录状态已变化，请重试");
-                }
-                return Ok(current);
+                return Ok((current, comic));
             }
         }
         let response: ToggleFavoriteRespData = self
@@ -1498,7 +1664,12 @@ impl JmClient {
                 Some(&json!({ "aid": aid })),
             )
             .await?;
-        Ok(response.toggle_type == crate::responses::ToggleType::Add)
+        let actual = response.toggle_type == crate::responses::ToggleType::Add;
+        eyre::ensure!(
+            desired.is_none_or(|d| d == actual) && self.favorite_line_matches(&domain, uid).await,
+            "收藏结果异常，请刷新核验"
+        );
+        Ok((actual, comic))
     }
 
     #[cfg(desktop)]
@@ -1541,7 +1712,19 @@ impl JmClient {
     }
 
     #[cfg(desktop)]
-    async fn favorite_status_on_line(&self, domain: &str, id: i64) -> eyre::Result<bool> {
+    pub(crate) async fn favorite_status_on_line(
+        &self,
+        domain: &str,
+        id: i64,
+    ) -> eyre::Result<bool> {
+        Ok(self.favorite_detail_on_line(domain, id).await?.is_favorite)
+    }
+
+    pub(crate) async fn favorite_detail_on_line(
+        &self,
+        domain: &str,
+        id: i64,
+    ) -> eyre::Result<GetComicRespData> {
         let comic: GetComicRespData = self
             .favorite_request_on_line(
                 domain,
@@ -1552,12 +1735,15 @@ impl JmClient {
             )
             .await?;
         eyre::ensure!(comic.id == id, "无法确认这本漫画的收藏状态");
-        Ok(comic.is_favorite)
+        Ok(comic)
     }
 
-    #[cfg(desktop)]
     pub(crate) async fn verified_favorite_line(&self, uid: &str) -> eyre::Result<String> {
-        for domain in lines::api_line_candidates(&self.api_domain()) {
+        #[cfg(target_os="android")]
+        let domains=[self.api_domain()];
+        #[cfg(not(target_os="android"))]
+        let domains=lines::api_line_candidates(&self.api_domain());
+        for domain in domains {
             if self.favorite_line_matches(&domain, uid).await {
                 return Ok(domain);
             }
@@ -1565,7 +1751,6 @@ impl JmClient {
         Err(eyre!("无法确认当前账号的收藏状态，请检查网络或重新登录"))
     }
 
-    #[cfg(desktop)]
     pub(crate) async fn favorite_line_matches(&self, domain: &str, uid: &str) -> bool {
         if !self.cookie_store.has_session(domain) {
             return false;
@@ -1582,7 +1767,6 @@ impl JmClient {
         matches!(profile, Ok(profile) if profile.uid == uid)
     }
 
-    #[cfg(desktop)]
     async fn favorite_request_on_line<T: serde::de::DeserializeOwned>(
         &self,
         domain: &str,

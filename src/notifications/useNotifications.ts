@@ -29,10 +29,12 @@ async function refreshNotifications() {
     return
   }
 
+  const profile = store.userProfile
   const result = await commands.getNotifications()
+  if (store.userProfile !== profile) return false
   if (result.status === 'error') {
     console.error(result.error)
-    return
+    return false
   }
   notification.value = pickLatestNotification(result.data.list ?? [])
 }
@@ -47,6 +49,7 @@ async function markNotificationRead(): Promise<boolean> {
   markingRead.value = true
   const result = await commands.markNotificationRead(current.id)
   markingRead.value = false
+  if (notification.value !== current) return false
   if (result.status === 'error') {
     showError(result.error)
     return false

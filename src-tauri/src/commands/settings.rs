@@ -32,6 +32,8 @@ pub fn get_config(app: AppHandle) -> Config {
 #[allow(clippy::needless_pass_by_value)]
 #[instrument(level = "error", skip_all)]
 pub fn save_config(app: AppHandle, config: Config) -> CommandResult<()> {
+    #[cfg(target_os = "android")]
+    let config = Config { username:String::new(), password:String::new(), ..config };
     // 代理地址非法就直接拒绝，不写进配置文件：否则下次启动建客户端会失败
     jm_client::validate_proxy_settings(&config.proxy_mode, &config.proxy_host, config.proxy_port)
         .map_err(|err| CommandError::from("代理设置不合法", err))?;

@@ -1,6 +1,10 @@
-use super::{AccountProfile, AccountSnapshot, Membership, Overview};
-use crate::local_classification::{
-    read_account_library, validate_tag, Classification, ClassifiedComic, ComicLabel,
+#[cfg(desktop)]
+use super::AccountProfile;
+#[cfg(desktop)]
+use crate::local_classification::read_account_library;
+use super::{AccountSnapshot, Membership, Overview};
+use crate::classification_model::{
+    validate_tag, Classification, ClassifiedComic, ComicLabel,
 };
 use eyre::{ensure, Context};
 use serde::{Deserialize, Serialize};
@@ -10,6 +14,14 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Archive {
     version: u32,
+    #[serde(default)]
+    pub(super) epoch: String,
+    #[serde(default)]
+    hidden: BTreeSet<i64>,
+    #[serde(default)]
+    changes: super::changes::Changes,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) notes: super::notes::Notes,
     accounts: BTreeMap<String, Owner>,
     comics: BTreeMap<i64, Book>,
 }
@@ -64,9 +76,89 @@ fn extend_tags(dest: &mut Vec<String>, tags: &[String]) -> eyre::Result<()> {
 }
 
 impl Archive {
+    pub(super) fn title(&self, id: i64) -> String {
+        self.comics
+            .get(&id)
+            .map(|b| b.title.clone())
+            .unwrap_or_default()
+    }
+    pub(super) fn hidden(&self, id: i64) -> bool {
+        self.hidden.contains(&id)
+    }
+    pub(super) fn confirmed(&self, id: i64, uid: &str) -> bool {
+        self.comics
+            .get(&id)
+            .and_then(|b| b.sources.get(uid))
+            .and_then(|s| s.favorite.as_ref())
+            .is_some_and(|entry| entry.confirmed)
+    }
+    pub(super) fn sources(&self, id: i64) -> impl Iterator<Item = &str> {
+        self.comics
+            .get(&id)
+            .into_iter()
+            .flat_map(|b| b.sources.keys().map(String::as_str))
+    }
+    #[cfg(desktop)]
+    pub(super) fn merge_labels(
+        &self,
+        id: i64,
+        from: &str,
+        into: &str,
+        dir: &std::path::Path,
+    ) -> eyre::Result<()> {
+        let book = self
+            .comics
+            .get(&id)
+            .ok_or_else(|| eyre::eyre!("漫画已不在总览中"))?;
+        let mut tags = Vec::new();
+        for uid in [into, from] {
+            let source = book
+                .sources
+                .get(uid)
+                .ok_or_else(|| eyre::eyre!("分类来源已变化"))?;
+            extend_tags(&mut tags, &source.custom_tags)?;
+        }
+        crate::local_classification::merge_for_profile(
+            dir,
+            into,
+            ComicLabel {
+                id,
+                title: book.title.clone(),
+                author: book.author.clone(),
+            },
+            &tags,
+        )
+    }
+
+    pub(super) fn contains(&self, id: i64) -> bool {
+        self.comics.contains_key(&id)
+    }
+    #[cfg(desktop)]
+    pub(super) fn external_sources(
+        &self,
+        ids: &BTreeSet<i64>,
+        profiles: &[(String, String, std::path::PathBuf)],
+    ) -> Vec<String> {
+        self.accounts
+            .iter()
+            .filter(|(uid, _)| {
+                !profiles.iter().any(|p| &p.0 == *uid)
+                    && ids.iter().any(|id| {
+                        self.comics
+                            .get(id)
+                            .is_some_and(|c| c.sources.contains_key(*uid))
+                    })
+            })
+            .map(|(_, a)| a.username.clone())
+            .collect()
+    }
     pub(super) fn from_overview(overview: Overview) -> eyre::Result<Self> {
         let mut file = Self {
-            version: 2,
+            version: 3,
+            notes: overview.notes,
+            epoch: overview.epoch,
+            hidden: overview.hidden,
+            changes: overview.changes,
             accounts: BTreeMap::new(),
             comics: BTreeMap::new(),
         };
@@ -133,7 +225,23 @@ impl Archive {
     }
 
     pub(super) fn into_overview(self) -> eyre::Result<Overview> {
-        let mut data = Overview::default();
+        ensure!(
+            self.hidden.iter().all(|id| *id > 0)
+                && self
+                    .changes
+                    .iter()
+                    .all(|(uid, entries)| self.accounts.contains_key(uid)
+                        && entries.iter().all(|(id, x)| *id > 0 && x.at > 0)),
+            "档案内的变更记录无效"
+        );
+        super::notes::validate(&self.notes)?;
+        let mut data = Overview {
+            notes: self.notes,
+            epoch: self.epoch,
+            hidden: self.hidden,
+            changes: self.changes,
+            ..Default::default()
+        };
         for (uid, owner) in self.accounts {
             let mut library = Classification::default();
             extend_tags(&mut library.tags, &owner.custom_tags)?;
@@ -207,10 +315,30 @@ impl Archive {
 }
 
 /// 只在呈现和导出时叠加本机各账号的实时分类，避免把已经删除的本机标签长期留在总览缓存。
+#[cfg(desktop)]
 pub(super) fn with_local_tags(profile: &AccountProfile, file: &mut Archive) -> eyre::Result<()> {
-    for (uid, username, directory) in profile.classification_profiles()? {
-        let library = read_account_library(&directory, &uid)
+    overlay_profiles(file, profile.classification_profiles()?)
+}
+#[cfg(desktop)]
+fn overlay_profiles(
+    file: &mut Archive,
+    profiles: Vec<(String, String, std::path::PathBuf)>,
+) -> eyre::Result<()> {
+    for (uid, username, directory) in profiles {
+        // A reset must not repopulate the overview from independent account libraries.
+        if !file.epoch.is_empty() && !file.accounts.contains_key(&uid) {
+            continue;
+        }
+        let mut library = read_account_library(&directory, &uid)
             .wrap_err_with(|| format!("读取「{username}」的自定义标签失败"))?;
+        if !file.epoch.is_empty() && file.accounts.get(&uid).is_some_and(|a| a.synced_at == 0) {
+            library.comics.retain(|item| {
+                file.comics
+                    .get(&item.comic.id)
+                    .is_some_and(|book| book.sources.contains_key(&uid))
+            });
+            library.tags.clear();
+        }
         if library.tags.is_empty() && library.comics.is_empty() {
             continue;
         }
@@ -218,4 +346,50 @@ pub(super) fn with_local_tags(profile: &AccountProfile, file: &mut Archive) -> e
         file.add_library(&uid, library)?;
     }
     Ok(())
+}
+
+#[cfg(all(test,desktop))]
+mod reset_tests {
+    use super::*;
+    #[test]
+    fn standalone_labels_survive_reset_without_repopulating_the_empty_archive() {
+        let d = tempfile::tempdir().unwrap();
+        let profiles = vec![("1".to_string(), "mock".into(), d.path().to_owned())];
+        for id in [11, 22] {
+            crate::local_classification::merge_for_profile(
+                d.path(),
+                "1",
+                ComicLabel {
+                    id,
+                    title: format!("book {id}"),
+                    author: String::new(),
+                },
+                &["tag".into()],
+            )
+            .unwrap();
+        }
+        let mut old = Archive::from_overview(Overview::default()).unwrap();
+        overlay_profiles(&mut old, profiles.clone()).unwrap();
+        assert!(old.contains(11) && old.contains(22));
+        let mut data = Overview {
+            epoch: "after-reset".into(),
+            ..Default::default()
+        };
+        let mut empty = Archive::from_overview(data).unwrap();
+        overlay_profiles(&mut empty, profiles.clone()).unwrap();
+        assert!(empty.comics.is_empty() && empty.accounts.is_empty());
+        data = empty.into_overview().unwrap();
+        let book = crate::responses::GetComicRespData {
+            id: 11,
+            ..Default::default()
+        };
+        super::super::changes::apply(&mut data, "1", "mock", 11, Some(&book));
+        let mut updated = Archive::from_overview(data).unwrap();
+        overlay_profiles(&mut updated, profiles.clone()).unwrap();
+        assert!(updated.contains(11) && !updated.contains(22));
+        updated.accounts.get_mut("1").unwrap().synced_at = 100;
+        overlay_profiles(&mut updated, profiles).unwrap();
+        assert!(updated.contains(22));
+        assert_eq!(read_account_library(d.path(), "1").unwrap().comics.len(), 2);
+    }
 }

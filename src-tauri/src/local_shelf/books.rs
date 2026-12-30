@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+#[cfg(desktop)]
 use crate::favorites_index::FavoritesFolderIndex;
 use std::collections::{HashMap, HashSet};
 
@@ -103,7 +104,7 @@ fn additions(current: &[Book], incoming: Vec<Book>) -> Result<Vec<Book>> {
     }
     Ok(added)
 }
-fn edit(path: &Path, action: Action) -> Result<Value> {
+pub(super) fn edit(path: &Path, action: Action) -> Result<Value> {
     // Main and reader windows can issue local commands in the same process.
     static WRITING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
     let _guard = WRITING.lock();
@@ -158,6 +159,7 @@ fn group_backup(library: Library) -> Value {
         "createdAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
         "comicIds":ids,"meta":meta}]})
 }
+#[cfg(desktop)]
 pub(super) fn execute(app: &AppHandle, dir: &Path, action: Action) -> Result<Value> {
     let file = dir.join("temp-favorites.json");
     match action {

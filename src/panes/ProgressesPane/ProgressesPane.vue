@@ -96,7 +96,9 @@ async function syncPickedComic() {
   if (store.pickedComic === undefined) {
     return
   }
-  const result = await commands.getSyncedComic(store.pickedComic)
+  const target = store.pickedComic
+  const result = await commands.getSyncedComic(target)
+  if (target !== store.pickedComic) return
   if (result.status === 'error') {
     console.error(result.error)
     return

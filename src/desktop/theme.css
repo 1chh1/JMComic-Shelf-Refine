@@ -1,4 +1,29 @@
+:root {
+  --shell-canvas: #fff;
+  --shell-side: #f7f7f8;
+  --shell-line: #e7e8ed;
+  --shell-edge: #dfe1e6;
+  --shell-hover: #eeeff2;
+  --shell-ink: #23262c;
+  --shell-dim: #676e7a;
+  --shell-accent: #f47724;
+  --shell-hot: #b74a06;
+  --shell-tint: #ffeddf;
+  --shell-shadow: 0 8px 32px #25314521, 0 2px 6px #1c253511;
+}
+
 html[data-shelf-dark] {
+  --shell-canvas: #16171b;
+  --shell-side: #1c1d21;
+  --shell-line: #303238;
+  --shell-edge: #41434d;
+  --shell-hover: #2b2d35;
+  --shell-ink: #eeeef1;
+  --shell-dim: #a7adbb;
+  --shell-accent: #ff8b3d;
+  --shell-hot: #ffa35c;
+  --shell-tint: #412c20;
+  --shell-shadow: 0 10px 36px #0006;
   color-scheme: dark;
   --shelf-surface: #181a1e;
   --shelf-raised: #23262b;

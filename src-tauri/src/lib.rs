@@ -24,6 +24,12 @@ use crate::reader_window::{
 #[cfg(desktop)]
 mod account_profiles;
 mod android_log;
+#[cfg(any(target_os="android",test))]
+mod mobile_write;
+#[cfg(target_os="android")]
+mod mobile_accounts;
+#[cfg(any(desktop,target_os="android"))]
+mod ai;
 mod comic_tags;
 mod commands;
 mod config;
@@ -35,15 +41,17 @@ mod events;
 mod export;
 mod extensions;
 mod favorites_index;
-#[cfg(desktop)]
+mod classification_model;
 mod favorites_overview;
 mod jm_client;
 mod lines;
 #[cfg(desktop)]
 mod local_classification;
-#[cfg(desktop)]
 mod local_shelf;
+#[cfg(any(target_os="android",test))]
+mod mobile_resources;
 mod reader_window;
+mod soutubot_window;
 mod local_index;
 mod logger;
 mod measure;
@@ -197,6 +205,7 @@ pub fn run() {
             get_synced_comic_in_search,
             get_synced_comic_in_weekly,
             open_log_file,
+            soutubot_window::open_soutubot_window,
             open_reader_window,
             get_reader_window_target,
             exit_app,
@@ -227,9 +236,25 @@ pub fn run() {
     let invoke_handler = builder.invoke_handler();
     #[cfg(desktop)]
     let desktop_handler: fn(tauri::ipc::Invoke<Wry>) -> bool = tauri::generate_handler![
+        ai::index::vector_index,
+        ai::ai_key,
+        ai::ai_request,
+        ai::ai_cancel,
         get_favorite_tags,
         local_shelf::local_shelf,
         favorites_overview::get_favorites_overview,
+        favorites_overview::bookmarks::get_bookmark_sources,
+        favorites_overview::single::sync_overview_comic,
+        favorites_overview::cross::cross_favorite_options,
+        favorites_overview::cross::cross_favorite_add,
+        favorites_overview::notes::save_overview_note,
+        favorites_overview::thumbnails::overview_cover_index,
+        favorites_overview::thumbnails::fetch_overview_covers,
+        favorites_overview::thumbnails::clear_favorites_overview,
+        favorites_overview::changes::set_overview_hidden,
+        favorites_overview::removal::overview_removal_profiles,
+        favorites_overview::removal::prepare_overview_removal,
+        favorites_overview::removal::next_overview_removal,
         favorites_overview::sync_favorites_overview,
         favorites_overview::transfer_favorites_overview_file,
         favorites_overview::fetch_favorites_overview_tags,
@@ -244,12 +269,26 @@ pub fn run() {
         reader_upscale::upscale_reader_page,
     ];
 
-    tauri::Builder::default()
+    let runtime = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let runtime = runtime.plugin(tauri_plugin_fs::init());
+    #[cfg(target_os = "android")]
+    let mobile_handler: fn(tauri::ipc::Invoke<Wry>) -> bool = tauri::generate_handler![
+        favorites_overview::mobile::android::mobile_library, mobile_accounts::mobile_accounts,
+        local_shelf::local_shelf, mobile_resources::mobile_resources, ai::ai_key, ai::ai_request, ai::ai_cancel, ai::index::mobile_index
+    ];
+    runtime
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // 阅读器用的自定义协议：comic://page/{token}/{index}
         // 封面（/cover、/local-cover）也走这里，见 covers.rs
         .register_asynchronous_uri_scheme_protocol("comic", |ctx, request, responder| {
+            if !soutubot_window::trusted(ctx.webview_label()) {
+                let mut response = tauri::http::Response::new(Vec::<u8>::new());
+                *response.status_mut() = tauri::http::StatusCode::FORBIDDEN;
+                responder.respond(response);
+                return;
+            }
             let app = ctx.app_handle().clone();
             let uri = request.uri().clone();
             let path = uri.path().to_string();
@@ -273,6 +312,7 @@ pub fn run() {
                     .name("comic-proto".to_string())
                     .spawn(move || {
                         let response = covers::handle_cover_request(&app, &path, query.as_deref())
+                            .or_else(|| favorites_overview::thumbnails::response(&app, &path))
                             .or_else(|| local_shelf::gallery_response(&app, &path))
                             .unwrap_or_else(|| reader::handle_request(&app, &path));
                         measure::finish(
@@ -305,6 +345,8 @@ pub fn run() {
                 std::thread::spawn(move || {
                     // 封面（/cover、/local-cover）先走 covers，其余都交给阅读器
                     let response = covers::handle_cover_request(&app, &path, query.as_deref())
+                        .or_else(|| local_shelf::gallery_response(&app, &path))
+                        .or_else(|| mobile_resources::cover(&app, &path))
                         .unwrap_or_else(|| reader::handle_request(&app, &path));
                     // 主线程可能已经超时返回 504 并把 rx 丢掉，send 失败就算了
                     let _ = tx.send(response);
@@ -339,6 +381,9 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 if window.label() == "main" {
+                    if let Some(external) = window.app_handle().get_webview_window(soutubot_window::LABEL) {
+                        let _ = external.destroy();
+                    }
                     if let Some(reader_window) =
                         window.app_handle().get_webview_window(READER_WINDOW_LABEL)
                     {
@@ -374,13 +419,29 @@ pub fn run() {
             }
         })
         .invoke_handler(move |invoke| {
+            if !soutubot_window::trusted(invoke.message.webview_ref().label()) {
+                invoke.resolver.reject("untrusted webview");
+                return true;
+            }
             #[cfg(desktop)]
             if matches!(
                 invoke.message.command(),
-                "get_account_profiles"
+                "vector_index" | "ai_key" | "ai_request" | "ai_cancel" | "get_account_profiles"
                     | "get_favorite_tags"
                     | "local_shelf"
                     | "get_favorites_overview"
+                    | "get_bookmark_sources"
+                    | "sync_overview_comic"
+                    | "cross_favorite_options"
+                    | "cross_favorite_add"
+                    | "save_overview_note"
+                    | "overview_cover_index"
+                    | "fetch_overview_covers"
+                    | "clear_favorites_overview"
+                    | "set_overview_hidden"
+                    | "overview_removal_profiles"
+                    | "prepare_overview_removal"
+                    | "next_overview_removal"
                     | "sync_favorites_overview"
                     | "transfer_favorites_overview_file"
                     | "fetch_favorites_overview_tags"
@@ -394,6 +455,16 @@ pub fn run() {
                     | "upscale_reader_page"
             ) {
                 return desktop_handler(invoke);
+            }
+            #[cfg(target_os = "android")]
+            if matches!(invoke.message.command(),"mobile_library"|"mobile_accounts"|"local_shelf"|"mobile_resources"|"ai_key"|"ai_request"|"ai_cancel"|"mobile_index") {
+                return mobile_handler(invoke);
+            }
+            #[cfg(target_os="android")]
+            // Legacy sync toggles a fixed book twice. Never expose it on Android.
+            if matches!(invoke.message.command(),"delete_local_comic"|"create_download_tasks"|"create_download_task"|"download_comic"|"download_all_favorites"|"update_downloaded_comics"|"login"|"logout"|"toggle_favorite"|"sync_favorite_folder") {
+                invoke.resolver.reject("请使用移动端账号管理");
+                return true;
             }
             invoke_handler(invoke)
         })
@@ -414,7 +485,6 @@ pub fn run() {
             crash::set_log_dir(app_data_dir.join("日志"));
 
             let config = RwLock::new(Config::new(app.handle())?);
-
             // 主窗口用上次的尺寸（换网格档位、拉伸窗口时前端会把它写进配置）
             #[cfg(desktop)]
             {
@@ -448,6 +518,8 @@ pub fn run() {
             logger::init(app.handle())?;
 
             let jm_client = JmClient::new(app.handle().clone());
+            #[cfg(target_os="android")]
+            app.manage(mobile_accounts::Active::new((None,jm_client.clone())));
             app.manage(jm_client);
 
             app.manage(DownloadManager::new(app.handle()));
