@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { changeAccount } from '../accounts'
+import { changeAccount, authAttempt } from '../accounts'
 import { NDialog, NInput, NModal, useMessage } from 'naive-ui'
 import { useStore } from '../../store.ts'
 import { useI18n } from '../../i18n.ts'
@@ -50,7 +50,7 @@ async function onLogin() {
     <n-dialog
       :showIcon="false"
       :title="t('login.title')"
-      :positive-text="t('login.submit')"
+      :positive-text="submitting && authAttempt ? '登录中（'+authAttempt+'/3）' : t('login.submit')"
       :loading="submitting"
       @positive-click="onLogin"
       @close="!submitting && (showing = false)"

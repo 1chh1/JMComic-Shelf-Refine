@@ -1,5 +1,5 @@
 {
-  "version": "8.8.0",
+  "version": "8.8.1",
   "build": {
     "frontendDist": "../dist-android",
     "beforeDevCommand": "node node_modules/vite/bin/vite.js --mode android",

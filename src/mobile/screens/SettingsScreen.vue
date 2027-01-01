@@ -12,8 +12,9 @@ import {modelOperations} from '../models'
 import ModelSettings from '../components/ModelSettings.vue'
 import {overviewActive} from '../library'
 import {useDialog,useMessage} from 'naive-ui'
-import {onMounted,ref} from 'vue'
-import {accounts,changeAccount,listAccounts,switching,expired} from '../accounts'
+import {computed,onMounted,ref} from 'vue'
+import {PhArrowClockwise} from '@phosphor-icons/vue'
+import {accounts,changeAccount,listAccounts,switching,expired,authAttempt} from '../accounts'
 import {useStore} from '../../store'
 
 import {historySource,setHistorySource} from '../../historySource'
@@ -22,6 +23,16 @@ import {readerVolumeKeys,setReaderVolumeKeys} from '../useReaderVolume'
 const emit=defineEmits<{login:[];navigate:[screen:'favorite']}>()
 const store=useStore(),dialog=useDialog(),msg=useMessage()
 const loading=ref(false)
+const lastAccount=computed(()=>accounts.value.find(a=>a.current))
+const refreshUid=computed(()=>store.userProfile?.uid || lastAccount.value?.uid)
+async function refreshLogin(){
+ const uid=refreshUid.value
+ if(!uid || switching.value || writing.value || loading.value)return
+ try{
+  await changeAccount({kind:'restore',uid})
+  msg.success('登录状态已刷新')
+ }catch(e){msg.warning(String(e))}
+}
 async function refresh(uid?:string){
  if(loading.value)return
  loading.value=true
@@ -56,10 +67,14 @@ async function execute(){
 }
 </script>
 <template><section class="ref-page">
-<div class="profile-box"><b>{{store.userProfile?.username||'尚未登录'}}</b>
-<p>{{store.userProfile?(expired?'登录待核实，请刷新或重新添加':store.userProfile.album_favorites<0?'收藏数量未知':'收藏 '+store.userProfile.album_favorites+' 部'):'登录后查看在线收藏和历史'}}</p>
-<button v-if="store.userProfile" class="ref-primary" @click="forget(store.userProfile.uid)">退出登录</button>
-<button v-else class="ref-primary" @click="emit('login')">登录账号</button></div>
+<div class="profile-box">
+<div class="profile-name"><b>{{store.userProfile?.username||'尚未登录'}}</b>
+<button v-if="refreshUid" class="refresh-login" aria-label="刷新登录状态" :disabled="loading||switching||writing" @click="refreshLogin"><PhArrowClockwise :size="22"/></button></div>
+<p v-if="authAttempt" role="status">正在核实登录状态…（{{authAttempt}}/3）</p>
+<p v-else-if="!store.userProfile && lastAccount">上次登录：{{lastAccount.name}}{{lastAccount.expired?' · 需重新登录':''}}</p>
+<p v-else>{{store.userProfile?(expired?'登录待核实，请刷新或重新添加':store.userProfile.album_favorites<0?'收藏数量未知':'收藏 '+store.userProfile.album_favorites+' 部'):'登录后查看在线收藏和历史'}}</p>
+<button v-if="store.userProfile" class="ref-primary" :disabled="switching||writing" @click="forget(store.userProfile.uid)">退出登录</button>
+<button v-else class="ref-primary" :disabled="switching" @click="emit('login')">登录账号</button></div>
 <div class="ref-title"><h2>本机账号</h2><button class="account-link" @click="emit('login')">＋ 添加账号</button></div>
 <p v-if="!accounts.length" class="account-empty">登录后可在这里切换账号。导入的档案不会自动登录。</p>
 <div v-for="a in accounts" :key="a.uid" class="account-row">
@@ -97,6 +112,9 @@ async function execute(){
 <AboutSoftware/>
 </section></template>
 <style scoped>
+.profile-name{display:flex;align-items:center;gap:4px}
+.profile-name b{min-width:0}
+.profile-name .refresh-login{display:grid;place-items:center;flex:none;width:44px;height:44px;color:var(--m-accent,#cd5a15)}
 .account-row{display:flex;gap:4px;align-items:center;padding:10px 0;border-bottom:1px solid #8882}
 .account-row div{flex:1;min-width:0;overflow-wrap:anywhere}
 .account-row small,.account-empty{display:block;font-size:12px;opacity:.72;margin:5px 0 10px}

@@ -9,7 +9,7 @@ use eyre::{ensure, eyre, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub(crate) type Active = parking_lot::RwLock<(Option<String>, JmClient)>;
 pub(crate) static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -104,7 +104,8 @@ impl Vault {
             .map_err(|_| eyre!(INVALID))
     }
     fn list(&self) -> Value {
-        Value::Array(self.accounts.iter().map(|(uid,a)|json!({"uid":uid,"name":a.name,"count":a.count,"expired":now().saturating_sub(a.used)>7*86400})).collect())
+        Value::Array(self.accounts.iter().map(|(uid,a)|json!({"uid":uid,"name":a.name,"count":a.count,
+            "current":self.current.as_ref()==Some(uid),"expired":now().saturating_sub(a.used)>7*86400})).collect())
     }
 }
 #[derive(Deserialize)]
@@ -112,7 +113,7 @@ impl Vault {
 pub(crate) enum Action {
     ResetSessions,
     ResetModels,
-    Restore,
+    Restore { uid: Option<String> },
     List,
     Login {
         username: String,
@@ -296,15 +297,20 @@ async fn run(app: &AppHandle, action: Action) -> Result<Value> {
                 .get_jm_client()
                 .isolated_favorites(Restored::default())
                 .map_err(|_| eyre!(INVALID))?;
-            let login = client
-                .login(&username, &password)
-                .await
-                .map_err(|_| eyre!("登录失败，请检查账号、密码和网络"))?;
-            let profile = client.mobile_profile().await.map_err(|_| eyre!(INVALID))?;
+            // Share one retry budget. Never repeat a successful password login to retry a profile read.
+            let mut retry = crate::mobile_auth_retry::Budget::default();
+            let progress = |n| { let _ = app.emit("mobile-auth-attempt", n); };
+            let login = retry.run(|| client.login(&username, &password), progress,
+                "登录失败，请检查账号、密码或账号限制").await?;
+            let profile = retry.run(|| client.mobile_profile(), progress, INVALID).await?;
             ensure!(login.uid == profile.uid, INVALID);
             activate(app, &mut v, client, profile)
         }
-        Action::Restore | Action::Switch { .. } => {
+        Action::Restore { .. } | Action::Switch { .. } => {
+            let restore = matches!(action, Action::Restore { .. });
+            if let Action::Restore { uid: Some(ref uid) } = action {
+                ensure!(v.current.as_ref()==Some(uid), "上次登录账号已变化，请重新打开");
+            }
             let (client, expected) = if let Action::Switch { uid } = action {
                 (v.client(app, &uid)?, Some(uid))
             } else if let Some(uid) = v.current.clone() {
@@ -332,8 +338,16 @@ async fn run(app: &AppHandle, action: Action) -> Result<Value> {
             } else {
                 return Ok(Value::Null);
             };
-            let profile = client.mobile_profile().await.map_err(|_| eyre!(INVALID))?;
-            ensure!(expected.is_none_or(|uid| uid == profile.uid), INVALID);
+            let profile = if restore {
+                crate::mobile_auth_retry::Budget::default().run(
+                    || client.mobile_profile(),
+                    |n| { let _ = app.emit("mobile-auth-attempt", n); },
+                    INVALID,
+                ).await?
+            } else {
+                client.mobile_profile().await.map_err(|_| eyre!(INVALID))?
+            };
+            ensure!(expected.is_none_or(|uid| uid == profile.uid), "账号身份不匹配，已停止恢复");
             activate(app, &mut v, client, profile)
         }
         Action::Forget { uid } => {

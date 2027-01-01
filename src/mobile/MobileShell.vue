@@ -7,7 +7,7 @@ import {listen} from '@tauri-apps/api/event'
 import {refreshLibrary} from './library'
 import { isTauri } from '@tauri-apps/api/core'
 import LoginDialog from './components/AccountLogin.vue'
-import { changeAccount, epoch, switching, expired } from './accounts'
+import { changeAccount, epoch, switching, expired, restoring, authAttempt } from './accounts'
 import MobileNovelReader from './MobileNovelReader.vue'
 import LoadingSpinner from '../components/LoadingSpinner.vue'
 import { commands } from '../bindings.ts'
@@ -44,6 +44,10 @@ useSwipeDismiss()
 const store = useStore()
 const { t } = useI18n()
 const message = useMessage()
+const unlistenAttempt=listen<number>('mobile-auth-attempt',({payload})=>{
+  if(authAttempt.value) authAttempt.value=payload
+})
+onBeforeUnmount(()=>void unlistenAttempt.then(fn=>fn()))
 const unlistenAuth=listen<string>('mobile-auth-expired',({payload})=>{
   if(payload!==store.userProfile?.uid||expired.value)return
   expired.value=true
@@ -530,8 +534,8 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
     <button v-if="bootFailed" @click="retryBoot">读取设置失败，点击重试</button><template v-else><loading-spinner :size="16" /><span>{{ t('mobile.loading') }}</span></template>
   </div>
 
-  <div v-else class="shell" :class="{ reading: store.readerTarget || store.novelReaderTarget }" :inert="switching">
-    <div v-if="switching" role="status" class="auth-status">正在核实账号…</div>
+  <div v-else class="shell" :class="{ reading: store.readerTarget || store.novelReaderTarget }" :inert="switching && !restoring">
+    <div v-if="switching && !restoring" role="status" class="auth-status">正在核实账号…{{authAttempt ? '（'+authAttempt+'/3）' : ''}}</div>
     <!-- 线路面板的遮罩：压在内容上、顶栏之下，点空白处关面板但顶栏按钮照常可点 -->
     <div v-if="linePanelOpen" class="panel-scrim" @click="closeBarPanel()" />
 

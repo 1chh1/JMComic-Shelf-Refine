@@ -75,8 +75,17 @@ onBeforeUnmount(()=>{followingActive.value=false})
 <template v-else>
 <select v-model.number="folder" :disabled="loading" class="ref-field" @change="load()"><option :value="0">全部收藏</option><option v-for="f in result?.folderList" :key="f.FID" :value="Number(f.FID)">{{f.name}}</option></select>
 <div v-if="failed || loading || !result?.list.length" class="ref-empty">{{loading?'正在加载…':failed?'读取失败，请检查线路后刷新':'暂无收藏'}}</div>
-<template v-else><ComicGrid><div v-for="c in result.list" :key="c.id" style="min-width:0"><ComicGridCard :title="c.name" :author="c.author" :image="coverThumbUrl(c.id)" @select="emit('navigate','detail',{comicId:c.id,title:c.name})"/>
+<template v-else><ComicGrid><div v-for="c in result.list" :key="c.id" style="min-width:0">
+<!-- 卡片和总览按钮共用一列，作者为空时也保留一行。 -->
+<ComicGridCard class="favorite-card" :title="c.name" :author="c.author || '\u00a0'" :image="coverThumbUrl(c.id)" @select="emit('navigate','detail',{comicId:c.id,title:c.name})"/>
 <button style="width:100%;font-size:12px;color:var(--m-accent,#b24918);padding:8px 0;background:var(--m-tint,#fff3eb);border-radius:9px;margin-top:6px" :disabled="busy" @click="archive?.comics[c.id]?.sources[store.userProfile.uid]?.favorite?.confirmed?locate(c.id):add(c.id)">{{archive?.comics[c.id]?.sources[store.userProfile.uid]?.favorite?.confirmed?'查看总览':'＋ 加入总览'}}</button>
 </div></ComicGrid>
 <MobilePager :page="page" :page-count="Math.max(1,Math.ceil(result.total/(result.count||40)))" @update:page="load"/></template>
 </template></div></section></template>
+
+<style scoped>
+.favorite-card {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+</style>

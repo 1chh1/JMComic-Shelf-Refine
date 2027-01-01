@@ -879,6 +879,10 @@ impl JmClient {
         // 检查http响应状态码
         let status = http_resp.status();
         // 登录成功的响应头里带登录态 AVS，先把头读出来再读 body
+        #[cfg(target_os="android")]
+        if status != StatusCode::OK {
+            return Err(eyre::Report::msg(status));
+        }
         let session_avs = extract_session_avs(&http_resp);
         let body = http_resp.text().await?;
         if status != reqwest::StatusCode::OK {
@@ -1777,6 +1781,10 @@ impl JmClient {
     ) -> eyre::Result<T> {
         let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let (status, body) = self.send_and_read(domain, &method, path, query, form, ts).await?;
+        #[cfg(target_os="android")]
+        if path == ApiPath::GetUserProfile && status != StatusCode::OK {
+            return Err(eyre::Report::msg(status));
+        }
         eyre::ensure!(status == StatusCode::OK, "收藏请求失败（HTTP {status}）");
         let response: JmResp = serde_json::from_str(&body).wrap_err("收藏请求响应格式无效")?;
         eyre::ensure!(response.code == 200, "收藏请求失败（{}）", response.code);

@@ -28,6 +28,8 @@ mod android_log;
 mod author_following;
 #[cfg(any(target_os="android",test))]
 mod mobile_write;
+#[cfg(any(target_os="android", test))]
+mod mobile_auth_retry;
 #[cfg(target_os="android")]
 mod mobile_accounts;
 #[cfg(any(desktop,target_os="android"))]

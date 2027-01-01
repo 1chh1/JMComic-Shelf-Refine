@@ -7,11 +7,13 @@ import { clearFavoriteFolderCache } from '../favoriteFolders'
 import { modelOperations, keysReset } from './models'
 import { refreshLibrary } from './library'
 
-type Account = { uid:string; name:string; count:number|null; expired:boolean }
+type Account = { uid:string; name:string; count:number|null; expired:boolean; current:boolean }
 type Result = { favorite:boolean; changed:boolean; count:number|null; localFailed:boolean; cacheFailed:boolean; verifiedOnly:boolean }
 export const accounts = ref<Account[]>([])
 export const expired = ref(false)
 export const switching = ref(false)
+export const restoring = ref(false)
+export const authAttempt = ref(0)
 export const epoch = ref(0)
 export const writing = ref(false)
 let ticket = 0
@@ -53,11 +55,13 @@ export async function listAccounts(uid?:string) {
   if(uid && profile?.uid===uid)expired.value=false
 }
 
-type Auth = {kind:'restore'} | {kind:'login';username:string;password:string} | {kind:'switch'|'forget';uid:string}
+type Auth = {kind:'restore';uid?:string} | {kind:'login';username:string;password:string} | {kind:'switch'|'forget';uid:string}
 export async function changeAccount(action:Auth) {
   if(switching.value || writing.value) throw Error('请等待当前操作完成')
   const store=useStore()
   switching.value=true
+  restoring.value=action.kind==='restore' && !action.uid
+  authAttempt.value=action.kind==='restore'||action.kind==='login'?1:0
   try {
     let next:GetUserProfileRespData|undefined
     if(action.kind==='forget') {
@@ -66,6 +70,7 @@ export async function changeAccount(action:Auth) {
       if(action.uid!==store.userProfile?.uid)return
     } else {
       next=await call<GetUserProfileRespData>(action)
+      if(action.kind==='restore' && action.uid && next?.uid!==action.uid)throw Error('无法核实上次登录的账号')
       if(!next)return
       markAuthReady()
     }
@@ -75,7 +80,14 @@ export async function changeAccount(action:Auth) {
     store.userProfile=next
     epoch.value++
     if(next) void listAccounts().catch(()=>{accounts.value=[]})
-  } finally { switching.value=false }
+  } catch(e) {
+    if(action.kind==='restore') void listAccounts().catch(()=>{})
+    throw e
+  } finally {
+    authAttempt.value=0
+    restoring.value=false
+    switching.value=false
+  }
 }
 
 export async function setFavorite(uid:string,id:number,desired:boolean,cross=false){

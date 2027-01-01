@@ -62,7 +62,18 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
      const {kind,uid,username,password,desired,cross,id,current}=a.action
      window.rows??=[]
      const profile=row=>({uid:row.uid,username:row.name,photo:'',album_favorites:row.count})
-     if(kind==='restore')return null
+     if(kind==='restore'){
+      if(!window.authTest)return null
+      if(!uid){
+       window.rows=[{uid:'456',name:'其他账号',count:9},{uid:'123',name:'模拟账号',count:1,current:true}]
+       await new Promise(resolve=>window.failBoot=resolve)
+       throw '模拟网络不可用'
+      }
+      if(uid!=='123')throw '目标错误'
+      if(window.failRefresh)throw '模拟登录核验失败'
+      window.uid=uid
+      return profile(rows.find(a=>a.uid===uid))
+     }
      if(kind==='login'){
       if(password==='wrong')throw '模拟登录失败'
       const row=username==='second'?{uid:'456',name:'第二账号',count:21}:{uid:'123',name:'模拟账号',count:1}
@@ -83,7 +94,10 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
      }
      return structuredClone(rows)
     }
-    case 'get_favorite_folder':return {list:window.removed?[]:[item(88)],folderList:[],count:40,total:1}
+    case 'get_favorite_folder':{
+     const list=window.gridFixture??(window.removed?[]:[item(88)])
+     return {list,folderList:[],count:40,total:list.length}
+    }
     case 'get_favorite_folders':
      if(window.uid==='456')return new Promise(resolve=>window.delayed=()=>resolve([{FID:8,uid:'456',name:'旧账号文件夹'}]))
      return []
@@ -125,12 +139,88 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
  if(resources)await p.addInitScript(resources.install)
  const ranking=process.argv.includes('--ranking')?require('./verify-android-ranking.cjs'):null
  if(ranking)await p.addInitScript(data=>{window.rankData=data},ranking.data)
+ if(process.argv.includes('--auth-refresh'))await p.addInitScript(()=>{window.isTauri=true;window.authTest=true})
  await p.goto('http://shelf.localhost/')
  const click=s=>p.getByRole('button',{name:s,exact:true}).first().click()
  const back=async()=>{await p.evaluate(()=>window.__jmBack());await p.waitForTimeout(260)}
  const wait=q=>p.locator(q).first().waitFor()
  const shot=async n=>p.screenshot({path:'src-tauri/target/'+n+'.png'})
  await wait('.feature')
+ if(process.argv.includes('--auth-refresh')){
+  await p.waitForFunction(()=>!!window.failBoot)
+  await click('我的')
+  const box=p.locator('.profile-box')
+  const refresh=box.getByRole('button',{name:'刷新登录状态'})
+  await box.getByText(/正在核实登录状态/).waitFor()
+  await p.evaluate(()=>window.failBoot())
+  await box.getByText('上次登录：模拟账号').waitFor()
+  assert.equal(await box.locator('b').innerText(),'尚未登录')
+  await refresh.click()
+  await box.getByText('收藏 1 部').waitFor()
+  await p.evaluate(()=>window.failRefresh=true)
+  await refresh.click()
+  await p.getByText('模拟登录核验失败').first().waitFor()
+  assert.equal(await box.locator('b').innerText(),'模拟账号')
+  await p.evaluate(()=>{window.failRefresh=false;window.rows[1].count=28})
+  await refresh.click()
+  await box.getByText('收藏 28 部').waitFor()
+  await box.getByText('退出登录').click()
+  await p.locator('.n-dialog button').filter({hasText:'退出登录'}).last().click()
+  await box.getByText('尚未登录').waitFor()
+  assert.equal(await refresh.count(),0)
+  const actions=await p.evaluate(()=>calls.filter(([cmd])=>cmd==='mobile_accounts').map(([,a])=>a.action))
+  assert.deepEqual(actions.filter(a=>a.kind==='restore').map(a=>a.uid??null),[null,'123','123','123'])
+  assert(!actions.some(a=>['login','favorite','switch'].includes(a.kind)))
+  assert.deepEqual(errors,[])
+  console.log('PASS startup failure, last account, manual restore, failed refresh, count, logout isolation')
+  return
+ }
+ if(process.argv.includes('--favorite-grid')){
+  await p.evaluate(()=>{
+   window.gridFixture=[
+    {id:1,name:'短标题',author:'长作者名'.repeat(12)},
+    {id:2,name:'LongTitle'.repeat(30),author:'小林'},
+    {id:3,name:'普通标题',author:'远山'},
+    {id:4,name:'超长中文标题'.repeat(25),author:''},
+    {id:5,name:'Mixed混合'.repeat(30),author:'Author'.repeat(40)},
+    {id:6,name:'短',author:'星'}
+   ]
+  })
+  await p.locator('.profile-dot').click()
+  await p.locator('.n-dialog input').first().fill('demo')
+  await p.locator('.n-dialog input[type=password]').fill('offline-only')
+  await p.locator('.n-dialog input[type=password]').press('Enter')
+  await p.locator('.n-dialog').waitFor({state:'hidden'})
+  await click('书架')
+  await click('当前收藏')
+  const cards=p.locator('.comic-grid > div > .comic-card:visible')
+  await cards.nth(5).waitFor()
+  for(const width of [360,391,430]){
+   await p.setViewportSize({width,height:868})
+   for(const effect of ['classic','modern','glass']){
+    await p.evaluate(effect=>{
+     document.documentElement.toggleAttribute('data-floating',effect!=='classic')
+     document.documentElement.dataset.shelfEffect=effect
+    },effect)
+    const sizes=await cards.evaluateAll(nodes=>nodes.map(c=>{
+     const box=c.getBoundingClientRect(),slot=c.parentElement.getBoundingClientRect()
+     const title=c.querySelector('.title'),author=c.querySelector('.author')
+     return {width:box.width,height:box.height,slot:slot.width,top:c.nextElementSibling.getBoundingClientRect().top,
+      titleOverflow:title.scrollWidth-title.clientWidth,ellipsis:author&&author.scrollWidth>author.clientWidth&&getComputedStyle(author).textOverflow==='ellipsis'}
+    }))
+    assert.equal(sizes.length,6)
+    for(const [i,s] of sizes.entries()){
+     assert(Math.abs(s.width-s.slot)<1 && Math.abs(s.height-sizes[2].height)<1,JSON.stringify({width,effect,i,s}))
+     assert(Math.abs(s.top-sizes[i-i%3].top)<1)
+     assert(s.titleOverflow<=1)
+    }
+    assert(sizes[0].ellipsis && sizes[4].ellipsis)
+   }
+  }
+  assert.deepEqual(errors,[])
+  console.log('PASS current favorites grid: 3 widths x 3 effects, six title/author cases')
+  return
+ }
  if(process.argv.includes('--matrix')){
   await click('我的')
   await require('./verify-appearance-matrix.cjs')(p,true)
@@ -363,7 +453,7 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
  await back()
  await p.getByText('暂无收藏',{exact:true}).waitFor()
  await click('我的');await p.waitForTimeout(370)
- await p.locator('.profile-box button').click()
+ await p.locator('.profile-box .ref-primary').click()
  await p.locator('.n-dialog button').filter({hasText:'退出登录'}).last().click()
  await p.getByText('尚未登录',{exact:true}).first().waitFor()
  await p.getByText('收藏总览 · 导入桌面档案',{exact:false}).first().click()
