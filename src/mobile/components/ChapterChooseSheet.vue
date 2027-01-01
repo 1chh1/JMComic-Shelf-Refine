@@ -138,7 +138,7 @@ function confirm() {
 
 .choose-comic-name {
   overflow: hidden;
-  color: #333;
+  color: var(--m-ink, #333);
   font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -147,7 +147,7 @@ function confirm() {
 
 .choose-comic-step {
   flex: 0 0 auto;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
 }
 
@@ -155,7 +155,7 @@ function confirm() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
@@ -163,7 +163,7 @@ function confirm() {
   padding: 2px 4px;
   border: none;
   background: none;
-  color: #d96200;
+  color: var(--m-accent, #d96200);
   font-size: 12px;
 }
 
@@ -180,16 +180,16 @@ function confirm() {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--m-line, #f0f0f0);
   border-radius: 12px;
-  background: #fff;
-  color: #333;
+  background: var(--m-page, #fff);
+  color: var(--m-ink, #333);
   text-align: left;
 }
 
 .chapter-row.checked {
-  border-color: #ff7a00;
-  background: #fff9f3;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-tint, var(--m-panel, #fff9f3));
 }
 
 .chapter-row.disabled {
@@ -208,8 +208,8 @@ function confirm() {
   flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
   font-size: 10px;
 }
 
@@ -220,23 +220,24 @@ function confirm() {
   justify-content: center;
   width: 18px;
   height: 18px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--m-line, #ddd);
   border-radius: 6px;
-  background: #fff;
+  background: var(--m-page, #fff);
   color: #fff;
 }
 
 .chapter-row.checked .chapter-check {
-  border-color: theme('colors.jm.orange');
-  background: theme('colors.jm.orange');
+  color: var(--ui-on-primary, #fff);
+  border-color: var(--ui-primary, theme('colors.jm.orange'));
+  background: var(--ui-primary, theme('colors.jm.orange'));
 }
 
 .choose-confirm {
   padding: 12px;
   border: none;
   border-radius: 999px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 15px;
   font-weight: 600;
 }

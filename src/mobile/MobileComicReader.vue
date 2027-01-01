@@ -24,7 +24,7 @@ import { longPressSave } from './useLongPressSave.ts'
 import { useOverlayLayer } from './useNavStack.ts'
 
 /// 手机专用阅读器：操作栏竖排在左右一侧、底部是可拖动进度条；swipe 翻页、单击切换控件
-import { shelf } from '../desktop/localShelf.ts'
+import { shelf } from '../shared/localShelf.ts'
 import { libraryRevision, saveToAlbum } from './resources.ts'
 
 const props = defineProps<{ comic?: Comic; comicId?: number; startChapter?: number; offline?: boolean }>()
@@ -1947,8 +1947,8 @@ onBeforeUnmount(() => {
   max-height: 72%;
   padding-bottom: env(safe-area-inset-bottom);
   border-radius: 16px 16px 0 0;
-  background: #fff;
-  color: #222;
+  background: var(--m-page, #fff);
+  color: var(--m-ink, #222);
 }
 
 .sheet-count {
@@ -1960,17 +1960,17 @@ onBeforeUnmount(() => {
 
 .chapter-read {
   flex: 0 0 auto;
-  color: #ff7a00;
+  color: var(--m-accent, #ff7a00);
 }
 
 .sheet-item.read .sheet-index,
 .sheet-item.read .sheet-title {
-  color: #ff7a00;
+  color: var(--m-accent, #ff7a00);
 }
 
 .sheet-item.current .sheet-index,
 .sheet-item.current .sheet-title {
-  color: #d96200;
+  color: var(--m-accent, #d96200);
 }
 
 
@@ -1980,7 +1980,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--m-line, #f0f0f0);
   font-size: 15px;
   font-weight: 600;
 }
@@ -1993,8 +1993,8 @@ onBeforeUnmount(() => {
   height: 44px;
   border: none;
   border-radius: 50%;
-  background: #fff;
-  color: #333;
+  background: var(--m-page, #fff);
+  color: var(--m-ink, #333);
 }
 
 .sheet-list {
@@ -2012,21 +2012,21 @@ onBeforeUnmount(() => {
   min-height: 48px;
   padding: 6px 14px;
   border: none;
-  border-bottom: 1px solid #f6f6f6;
+  border-bottom: 1px solid var(--m-line, #f6f6f6);
   background: none;
   color: inherit;
   text-align: left;
 }
 
 .sheet-item.current {
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--m-tint, #fff2e6);
+  color: var(--m-accent, #d96200);
 }
 
 .sheet-index {
   flex: 0 0 auto;
   width: 34px;
-  color: #aaa;
+  color: var(--m-muted, #aaa);
   font-size: 11px;
   text-align: right;
 }
@@ -2056,7 +2056,7 @@ onBeforeUnmount(() => {
 
 .sheet-pages {
   flex: 0 0 auto;
-  color: #aaa;
+  color: var(--m-muted, #aaa);
   font-size: 11px;
 }
 </style>

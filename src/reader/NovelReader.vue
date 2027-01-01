@@ -283,7 +283,7 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="showing" class="fixed inset-0 z-50 bg-[#111] flex flex-col select-none">
     <!-- 顶部工具栏：标题 + 章节切换，布局与漫画阅读器一致 -->
-    <div class="relative z-20 flex flex-col gap-1 px-2 py-1.5 bg-black/85 text-white text-sm shrink-0">
+    <div class="shelf-reader-toolbar relative z-20 flex flex-col gap-1 px-2 py-1.5 bg-black/85 text-white text-sm shrink-0">
       <div class="flex items-center gap-2">
         <n-button quaternary size="small" @click="showing = false">
           <template #icon>

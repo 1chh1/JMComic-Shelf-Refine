@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { PhArrowClockwise, PhMagnifyingGlass } from '@phosphor-icons/vue'
 import { commands } from '../../bindings.ts'
 import type { NovelMeta } from '../../bindings.ts'
 import { showError } from '../../errors.ts'
 import { useI18n } from '../../i18n.ts'
-import { useStore } from '../../store.ts'
 import ComicGrid from '../components/ComicGrid.vue'
 import ComicGridCard from '../components/ComicGridCard.vue'
 import ListStatus from '../components/ListStatus.vue'
@@ -19,10 +18,11 @@ import type { MobileScreen, NovelTarget } from '../useNavStack.ts'
 
 /// /novels 的排序参数：mr = 最近更新；该接口忽略 page，一次取完列表
 const NOVEL_ORDER = 'mr'
-const MEMORY_KEY = 'novel'
+const props = defineProps<{ embedded?: boolean; initialKeyword?: string }>()
+const MEMORY_KEY = props.embedded ? 'discover-novel' : 'novel'
 
 const { t } = useI18n()
-const store = useStore()
+let disposed = false
 const { scrollToTop } = useScreenScroll()
 const { save, restore } = useListMemory(MEMORY_KEY)
 const emit = defineEmits<{ navigate: [screen: MobileScreen, target?: NovelTarget] }>()
@@ -117,28 +117,10 @@ async function refresh() {
   } else {
     await loadList()
   }
-  scrollToTop()
+  if (!disposed) scrollToTop()
 }
 
 const { pullDistance, refreshing } = usePullRefresh(refresh)
-
-let searchedFromPending = false
-
-// 小说详情点了作者/标签：填进搜索框并直接搜
-watch(
-  () => store.pendingNovelSearch,
-  (query) => {
-    if (query === undefined) {
-      return
-    }
-    store.pendingNovelSearch = undefined
-    searchedFromPending = true
-    clearListMemory(MEMORY_KEY)
-    keyword.value = query
-    void search()
-  },
-  { immediate: true },
-)
 
 const saved = readListMemory(MEMORY_KEY)
 const savedState = (() => {
@@ -154,24 +136,31 @@ const savedState = (() => {
 })()
 
 onMounted(async () => {
-  if (searchedFromPending) {
+  if (props.initialKeyword !== undefined) {
+    keyword.value = props.initialKeyword
+    await search()
     return
   }
   if (saved !== undefined && (savedState?.query ?? '') !== '') {
     keyword.value = savedState?.query ?? ''
     await search()
+    if (disposed) return
     page.value = Math.min(saved.page, pageCount.value)
     await restore(saved.scrollTop)
     return
   }
   await loadList()
+  if (disposed) return
   if (saved !== undefined) {
     page.value = Math.min(saved.page, pageCount.value)
     await restore(saved.scrollTop)
   }
 })
 
-onBeforeUnmount(() => save(page.value, memoryContext()))
+onBeforeUnmount(() => {
+  disposed = true
+  if (!loading.value && !failed.value) save(page.value, memoryContext())
+})
 </script>
 
 <template>
@@ -251,21 +240,21 @@ onBeforeUnmount(() => save(page.value, memoryContext()))
   min-width: 0;
   height: 38px;
   padding: 0 12px;
-  border: 1px solid #e6e6e6;
+  border: 1px solid var(--m-line, #e6e6e6);
   border-radius: 10px;
-  background: #fff;
+  background: var(--m-page, #fff);
   color: inherit;
   font-size: 14px;
   outline: none;
 }
 
 .search-input:focus {
-  border-color: #ffb152;
+  border-color: var(--ui-accent, #ffb152);
 }
 
-.search-button,
-.refresh-button,
-.clear-button {
+.search-form .search-button,
+.search-form .refresh-button,
+.search-form .clear-button {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -274,24 +263,24 @@ onBeforeUnmount(() => save(page.value, memoryContext()))
   height: 38px;
   border: none;
   border-radius: 10px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
 }
 
 .search-button:disabled {
   opacity: 0.6;
 }
 
-.clear-button,
-.refresh-button {
-  background: #fff;
-  color: #777;
+.search-form .clear-button,
+.search-form .refresh-button {
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #777);
   font-size: 20px;
 }
 
 .count {
   margin: 0;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 </style>

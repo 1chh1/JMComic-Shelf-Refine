@@ -5,7 +5,7 @@ import AppContent from '../AppContent.vue'
 import ReaderWindow from '../reader/ReaderWindow.vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
-  GlobalThemeOverrides,
+
   NConfigProvider,
   NDialogProvider,
   NGlobalStyle,
@@ -17,15 +17,20 @@ import {
   zhTW,
 } from 'naive-ui'
 import { locale } from '../i18n.ts'
-import { DESKTOP_DARK_MODE_KEY, useStore } from '../store.ts'
+import { applyAppearance, appearanceKey, legacyKey, reloadAppearance } from '../shared/appearance'
+import { useStore } from '../store.ts'
+import { themeOverrides } from '../shared/naiveAppearance'
 import './theme.css'
 import './browse.css'
+import '../shared/glass.css'
+import './effects.css'
 
 const store = useStore()
+watchEffect(applyAppearance)
 watchEffect(() => document.documentElement.toggleAttribute('data-shelf-dark', store.darkMode))
 
 function onThemeStorage(event: StorageEvent) {
-  if (event.key === DESKTOP_DARK_MODE_KEY || event.key === null) store.loadDarkMode()
+  if (event.key === appearanceKey || event.key === legacyKey || event.key === null) reloadAppearance()
 }
 
 onMounted(() => window.addEventListener('storage', onThemeStorage))
@@ -37,32 +42,6 @@ const naiveLocale = computed(() => ({ 'zh-CN': zhCN, 'zh-TW': zhTW })[locale.val
 /// 阅读器独立窗口只渲染阅读页，其余窗口渲染主界面
 const isReaderWindow = getCurrentWindow().label === 'reader'
 
-const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#FF7A00',
-    primaryColorHover: '#FFB152',
-    primaryColorPressed: '#D96200',
-    primaryColorSuppl: '#FFB152',
-    borderRadius: '4px',
-    borderRadiusSmall: '3px',
-    heightMedium: '32px',
-  },
-  Button: {
-    paddingSmall: '0 8px',
-    paddingMedium: '0 12px',
-  },
-  Radio: {
-    buttonColorActive: '#FF7A00',
-    buttonTextColorActive: '#FFF',
-  },
-  Dropdown: {
-    borderRadius: '5px',
-    padding: '6px 2px',
-    optionColorHover: '#FF7A00',
-    optionTextColorHover: '#FFF',
-    optionHeightMedium: '28px',
-  },
-}
 </script>
 
 <template>

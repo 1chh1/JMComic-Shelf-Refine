@@ -103,7 +103,7 @@ async function downloadCheckedChapters() {
 }
 
 .chapter-download-pane-selection-container .selected {
-  @apply bg-[rgb(204,232,255)] !important;
+  background-color: var(--ui-tint, rgb(204,232,255)) !important;
 }
 
 .chapter-download-pane-selection-container .downloaded {

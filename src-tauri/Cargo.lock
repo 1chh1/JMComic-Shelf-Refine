@@ -2214,13 +2214,14 @@ dependencies = [
 
 [[package]]
 name = "jmcomic-shelf"
-version = "7.4.2"
+version = "7.7.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
  "bytes",
  "dirs",
  "eyre",
+ "icu_normalizer",
  "image",
  "indexmap 2.10.0",
  "jni",

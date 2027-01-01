@@ -4,7 +4,7 @@ import {
   PhArrowsOutSimple, PhArrowsInSimple, PhArrowClockwise, PhBookOpen, PhBooks, PhCalendarDots, PhChartBar,
   PhClockCounterClockwise, PhClockCountdown, PhDownloadSimple, PhGearSix, PhHardDrives,
   PhImageSquare, PhImages, PhInfo, PhList, PhMagnifyingGlass, PhMoon, PhSidebar, PhSquaresFour, PhStar,
-  PhSparkle, PhSun, PhTag, PhUser, PhCaretDown, PhX,
+  PhSparkle, PhSun, PhTag, PhUser, PhCaretDown, PhX, PhUsers, PhStack,
 } from '@phosphor-icons/vue'
 import { useSoutubot } from '../search/soutubot'
 import { NAvatar, NSpin } from 'naive-ui'
@@ -30,6 +30,7 @@ const groups = [
   ] },
   { label: 'shell.collection', pages: [
     ['favorite', 'tab.favorite', PhStar], ['favorites-overview', 'overview.title', PhSquaresFour],
+    ['following', 'following.title', PhUsers], ['following-works', 'following.feed', PhStack],
     ['classification', 'classification.title', PhTag], ['temporary', 'shelf.temp', PhClockCountdown],
   ] },
   { label: 'shell.library', pages: [
@@ -42,6 +43,8 @@ const pageTitle = computed(() => t(titles.get(store.currentTabName) ?? 'tab.sear
 const scope = computed(() => {
   switch (store.currentTabName) {
     case 'favorites-overview': return t('shell.overview')
+    case 'following':
+    case 'following-works':
     case 'classification':
     case 'favorite': return store.userProfile ? t('shell.current') : t('shell.signedOut')
     case 'temporary':

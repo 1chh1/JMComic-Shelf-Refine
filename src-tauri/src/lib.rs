@@ -24,6 +24,8 @@ use crate::reader_window::{
 #[cfg(desktop)]
 mod account_profiles;
 mod android_log;
+#[cfg(any(desktop,target_os="android"))]
+mod author_following;
 #[cfg(any(target_os="android",test))]
 mod mobile_write;
 #[cfg(target_os="android")]
@@ -50,6 +52,8 @@ mod local_classification;
 mod local_shelf;
 #[cfg(any(target_os="android",test))]
 mod mobile_resources;
+#[cfg(target_os = "android")]
+mod mobile_release;
 mod reader_window;
 mod soutubot_window;
 mod local_index;
@@ -236,6 +240,10 @@ pub fn run() {
     let invoke_handler = builder.invoke_handler();
     #[cfg(desktop)]
     let desktop_handler: fn(tauri::ipc::Invoke<Wry>) -> bool = tauri::generate_handler![
+        author_following::author_following,
+        author_following::transfer::author_transfer,
+        author_following::transfer::search_tag_file,
+        author_following::works::author_works,
         ai::index::vector_index,
         ai::ai_key,
         ai::ai_request,
@@ -274,8 +282,12 @@ pub fn run() {
     let runtime = runtime.plugin(tauri_plugin_fs::init());
     #[cfg(target_os = "android")]
     let mobile_handler: fn(tauri::ipc::Invoke<Wry>) -> bool = tauri::generate_handler![
+        author_following::author_following,
+        author_following::transfer::author_transfer,
+        author_following::transfer::search_tag_file,
+        author_following::works::author_works,
         favorites_overview::mobile::android::mobile_library, mobile_accounts::mobile_accounts,
-        local_shelf::local_shelf, mobile_resources::mobile_resources, ai::ai_key, ai::ai_request, ai::ai_cancel, ai::index::mobile_index
+        local_shelf::local_shelf, mobile_resources::mobile_resources, ai::ai_key, ai::ai_request, ai::ai_cancel, ai::index::mobile_index, mobile_release::android_release
     ];
     runtime
         .plugin(tauri_plugin_dialog::init())
@@ -426,7 +438,7 @@ pub fn run() {
             #[cfg(desktop)]
             if matches!(
                 invoke.message.command(),
-                "vector_index" | "ai_key" | "ai_request" | "ai_cancel" | "get_account_profiles"
+                "author_following" | "search_tag_file" | "author_transfer" | "author_works" | "vector_index" | "ai_key" | "ai_request" | "ai_cancel" | "get_account_profiles"
                     | "get_favorite_tags"
                     | "local_shelf"
                     | "get_favorites_overview"
@@ -457,7 +469,7 @@ pub fn run() {
                 return desktop_handler(invoke);
             }
             #[cfg(target_os = "android")]
-            if matches!(invoke.message.command(),"mobile_library"|"mobile_accounts"|"local_shelf"|"mobile_resources"|"ai_key"|"ai_request"|"ai_cancel"|"mobile_index") {
+            if matches!(invoke.message.command(),"author_following"|"search_tag_file" | "author_transfer"|"author_works"|"mobile_library"|"mobile_accounts"|"local_shelf"|"mobile_resources"|"ai_key"|"ai_request"|"ai_cancel"|"mobile_index"|"android_release") {
                 return mobile_handler(invoke);
             }
             #[cfg(target_os="android")]

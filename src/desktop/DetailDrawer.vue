@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { discover } from '../search/tagLibrary'
+import { watch, computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { Comic } from '../bindings.ts'
 import { PhArrowLeft, PhArrowsInSimple, PhArrowsOutSimple, PhX } from '@phosphor-icons/vue'
 import { NButton, NSpin } from 'naive-ui'
@@ -11,6 +12,7 @@ import ChapterPane from '../panes/ChapterPane/ChapterPane.vue'
 defineProps<{ personal?: { alias: string; description: string; customTags: string[] } }>()
 defineEmits<{ edit: [id: number] }>()
 const store = useStore()
+watch(() => store.pickedComic?.tags, discover, { immediate: true })
 const { t } = useI18n()
 const expanded = ref(false)
 const panel = ref<HTMLElement>()

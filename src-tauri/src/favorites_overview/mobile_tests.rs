@@ -331,9 +331,70 @@ fn failed_atomic_rename_keeps_previous_snapshot_and_consumes_token() {
         .share_mode(1)
         .open(d.join(NAME))
         .unwrap();
+    let revision = load_at(d).unwrap().0.revision;
+    assert!(store.set_hidden(d, &revision, 1, true).is_err());
+    assert!(store.pending.is_some());
+    assert_eq!(std::fs::read(d.join(NAME)).unwrap(), before);
     assert!(store.commit(d, token, true).is_err());
     drop(lock);
     assert!(store.commit(d, token, true).is_err());
     assert_eq!(std::fs::read(d.join(NAME)).unwrap(), before);
     assert_eq!(std::fs::read_dir(d).unwrap().count(), 1);
+}
+
+#[test]
+fn visibility_is_local_reversible_and_revision_checked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut store = Store::default();
+    let bytes = desktop(4);
+    let first = import(&mut store, dir, &bytes);
+    let original = serde_json::to_value(&first.archive).unwrap();
+    let rev = &first.local.revision;
+    let preview = store.preview(dir, input(&bytes[..]).unwrap()).unwrap();
+    let before = std::fs::read(dir.join(NAME)).unwrap();
+    for id in [-1, 0, 99] {
+        assert!(store.set_hidden(dir, rev, id, true).is_err());
+    }
+    assert_eq!(std::fs::read(dir.join(NAME)).unwrap(), before);
+    let action: Action = serde_json::from_value(json!({
+        "kind": "setHidden", "revision": rev, "id": 1, "hidden": true
+    })).unwrap();
+    let Action::SetHidden { revision, id, hidden } = action else {
+        panic!("unexpected library action");
+    };
+    let hidden = store.set_hidden(dir, &revision, id, hidden).unwrap();
+    assert!(store.pending.is_none());
+    assert!(store.confirm(dir, preview["token"].as_str().unwrap()).is_err());
+    assert!(store.set_hidden(dir, rev, 1, false).is_err());
+    let (local, data) = load_at(dir).unwrap();
+    assert_eq!(local.revision, hidden.local.revision);
+    assert_eq!(data.hidden, [1, 3].into());
+    let mut expected = original.clone();
+    expected["hidden"] = json!([1, 3]);
+    assert_eq!(serde_json::to_value(&hidden.archive).unwrap(), expected);
+    let restored = store.set_hidden(dir, &local.revision, 1, false).unwrap();
+    assert_eq!(serde_json::to_value(&restored.archive).unwrap(), original);
+    let shown = store.set_hidden(dir, &restored.local.revision, 3, false).unwrap();
+    store.set_hidden(dir, &shown.local.revision, 4, true).unwrap();
+    import(&mut store, dir, &bytes);
+    assert_eq!(load_at(dir).unwrap().1.hidden, [3, 4].into());
+}
+
+#[test]
+fn visibility_includes_classification_only_sources() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut data = input(&desktop(3)[..]).unwrap();
+    for account in data.accounts.values_mut() {
+        account.comics.remove(&1);
+    }
+    let file = snapshot(Local::default(), data).unwrap();
+    persist(dir, &file).unwrap();
+    let mut store = Store::default();
+    store.set_hidden(dir, &file.local.revision, 1, true).unwrap();
+    let (local, data) = load_at(dir).unwrap();
+    assert!(data.hidden.contains(&1));
+    let restored = store.set_hidden(dir, &local.revision, 1, false).unwrap();
+    assert_eq!(serde_json::to_value(restored.archive).unwrap(), serde_json::to_value(file.archive).unwrap());
 }

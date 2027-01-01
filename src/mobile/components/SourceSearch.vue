@@ -37,11 +37,11 @@ function submit(){
 </MobileSheet>
 </template>
 <style scoped>
-.source-open,.source-body button{border:0;border-radius:10px;padding:9px;background:#ed762d18;color:#b65017;font-size:13px;white-space:nowrap}
-.source-body{color:#393332;font-size:14px;line-height:1.6}
+.source-open,.source-body button{border:0;border-radius:10px;padding:9px;background:var(--ui-tint, #ed762d18);color:var(--m-accent, #b65017);font-size:13px;white-space:nowrap}
+.source-body{color:var(--m-ink, #393332);font-size:14px;line-height:1.6}
 .source-body label{display:block;margin:14px 0}
-.source-body textarea,.source-body input{display:block;width:100%;box-sizing:border-box;padding:12px;margin-top:4px;border:1px solid #ded8d5;border-radius:10px;font:inherit}
+.source-body textarea,.source-body input{display:block;width:100%;box-sizing:border-box;padding:12px;margin-top:4px;border:1px solid var(--m-line, #ded8d5);border-radius:10px;font:inherit}
 .source-body div{display:flex;gap:6px;flex-wrap:wrap}
-.source-body .go{background:#c55417;color:white;margin-left:auto}
+.source-body .go{background:var(--ui-primary, #c55417);color:var(--ui-on-primary, white);margin-left:auto}
 .source-body .go:disabled{opacity:.5}
 </style>

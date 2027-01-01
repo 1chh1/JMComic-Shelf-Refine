@@ -338,24 +338,24 @@ onBeforeUnmount(() => save(page.value, ''))
 
 .title {
   margin-right: auto;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 
 .filter {
   margin-right: 6px;
   padding: 4px 10px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--m-line, #e5e5e5);
   border-radius: 999px;
-  background: #fff;
-  color: #666;
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #666);
   font-size: 12px;
 }
 
 .filter.active {
-  border-color: #ff7a00;
-  background: #fff9f3;
-  color: #d96200;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-tint, var(--m-panel, #fff9f3));
+  color: var(--m-accent, #d96200);
 }
 
 .date-filter {
@@ -367,7 +367,7 @@ onBeforeUnmount(() => save(page.value, ''))
 .calendar {
   padding: 10px 12px 12px;
   border-radius: 12px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .cal-head {
@@ -381,8 +381,8 @@ onBeforeUnmount(() => save(page.value, ''))
   height: 26px;
   border: none;
   border-radius: 50%;
-  background: #f2f2f2;
-  color: #666;
+  background: var(--m-panel, #f2f2f2);
+  color: var(--m-muted, #666);
   font-size: 16px;
   line-height: 1;
 }
@@ -393,7 +393,7 @@ onBeforeUnmount(() => save(page.value, ''))
 
 .cal-title {
   min-width: 88px;
-  color: #444;
+  color: var(--m-ink, #444);
   font-size: 13px;
   font-weight: 600;
   text-align: center;
@@ -402,10 +402,10 @@ onBeforeUnmount(() => save(page.value, ''))
 .cal-all {
   margin-left: auto;
   padding: 3px 8px;
-  border: 1px solid #ffd9b8;
+  border: 1px solid var(--m-line, #ffd9b8);
   border-radius: 999px;
-  background: #fff9f3;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff9f3));
+  color: var(--m-accent, #d96200);
   font-size: 11px;
 }
 
@@ -418,7 +418,7 @@ onBeforeUnmount(() => save(page.value, ''))
 }
 
 .cal-week span {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
   text-align: center;
 }
@@ -427,19 +427,19 @@ onBeforeUnmount(() => save(page.value, ''))
   height: 32px;
   border: none;
   border-radius: 8px;
-  background: #f3f3f3;
-  color: #999;
+  background: var(--m-panel, #f3f3f3);
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
 .cal-day.has {
-  background: #ffe6d1;
-  color: #b35400;
+  background: var(--m-tint, #ffe6d1);
+  color: var(--m-accent, #b35400);
 }
 
 .cal-day.selected {
-  outline: 2px solid #ff7a00;
-  color: #d96200;
+  outline: 2px solid var(--ui-accent, #ff7a00);
+  color: var(--m-accent, #d96200);
   font-weight: 700;
 }
 
@@ -459,7 +459,7 @@ onBeforeUnmount(() => save(page.value, ''))
   height: 28px;
   border: none;
   border-radius: 50%;
-  background: #ebebeb;
-  color: #666;
+  background: var(--m-panel, #ebebeb);
+  color: var(--m-muted, #666);
 }
 </style>

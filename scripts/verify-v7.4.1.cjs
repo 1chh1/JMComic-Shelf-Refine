@@ -21,6 +21,7 @@ const { chromium } = require('playwright-core'),
       'folder-scope',
       'return-favorite',
       'reader-tools',
+      'reader-prefetch',
       'resources',
       'drawer',
       'shell-guest',
@@ -44,16 +45,20 @@ const { chromium } = require('playwright-core'),
       'stop',
       'unexpected',
     ]) {
+      if (['--matrix','--palette','--effects'].some(arg=>process.argv.includes(arg)) && mode !== 'single-menu-grid') continue
+      if ((process.argv.includes('--advanced') || process.argv.includes('--author-transfer') || process.argv.includes('--following')) && mode !== 'normal') continue
       if (process.env.QA_MODE && !process.env.QA_MODE.split(',').some(name => mode.includes(name))) continue
-      const p = await browser.newPage({
+      const options = {
         serviceWorkers: 'block',
         deviceScaleFactor: mode === 'shell-guest' ? 1.5 : 1,
         viewport: { width: ['many-covers', 'single-cross', 'notes-grid'].includes(mode) ? 610 : 1000, height: 800 },
-      })
+      }
+      const p = process.argv.includes('--palette') ? await (await browser.newContext(options)).newPage() : await browser.newPage(options)
       p.setDefaultTimeout(3200)
       const errors = []
       p.on('pageerror', (e) => errors.push(e.message))
-      await p.route('**/*', (route) => {
+      const fixture = process.argv.includes('--palette') ? p.context() : p
+      await fixture.route('**/*', (route) => {
         const u = new URL(route.request().url())
         if (u.hostname === 'comic.localhost')
           return route.fulfill({
@@ -61,11 +66,11 @@ const { chromium } = require('playwright-core'),
             body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="orange"/></svg>',
           })
         if (u.hostname !== 'shelf.localhost') return route.abort()
-        let file = path.join(process.cwd(), 'dist', u.pathname === '/' ? 'index.html' : u.pathname)
+        let file = path.join(process.cwd(), process.env.QA_DESKTOP_DIST || 'dist', u.pathname === '/' ? 'index.html' : u.pathname)
         return fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort()
       })
-      await p.addInitScript((mode) => {
-        const label = 'main'
+      await fixture.addInitScript((mode) => {
+        const label = location.search === '?reader' ? 'reader' : 'main'
         if (mode === 'shell') {
           localStorage.setItem('view:historySource', 'local')
           localStorage.setItem('view:comicLayout', 'grid')
@@ -161,6 +166,10 @@ const { chromium } = require('playwright-core'),
           invoke: async (cmd, args) => {
             window.calls.push([cmd, args])
             switch (cmd) {
+              case 'get_reader_window_target': return null
+              case 'author_following':
+                if (args.request.action !== 'list') throw Error('unexpected author write')
+                return { uid: args.uid, version: 1, authors: [] }
               case 'vector_index': {
                 const j=args.job
                 const db=window.vectorDb ??= {active:[],staged:[]}
@@ -176,10 +185,11 @@ const { chromium } = require('playwright-core'),
                 if (typeof args.key === 'string') window.hasAIKey = !!args.key
                 return !!window.hasAIKey
               case 'search':
+                if (args.keyword==='无结果 -純愛') return {SearchResult:{content:[],total:0}}
                 if (args.keyword==='超时') throw 'offline'
                 if (args.keyword==='直达') return {Comic:{...example(90),author:['示例'],is_favorite:false,description:'站内介绍'}}
                 return {SearchResult:{content:[11,52,61,62,63,64,65].map(id=>({...example(id),
-                  tags:id===64?['屏蔽']:[], isFavorite:id===65})),total:7}}
+                  tags:id===64?['屏蔽']:[], isFavorite:id===65})),total:window.detailTags?160:7}}
               case 'ai_request': {
                 const r = args.request
                 if (window.aiFailure) throw 'http429'
@@ -213,7 +223,7 @@ const { chromium } = require('playwright-core'),
                 return { content: '测试正文内容', title: '第一章' }
               case 'get_comic':
                 if (args.aid === 52) await new Promise(r => setTimeout(r, 700))
-                return { ...example(args.aid), tags: [], author: ['测试作者'], chapterInfos: [], related_list: mode === 'drawer' && args.aid !== 777 ? [{id:'777', name:'相关示例'}] : [],
+                return { ...example(args.aid), tags: window.detailTags || [], author: ['测试作者'], chapterInfos: [], related_list: mode === 'drawer' && args.aid !== 777 ? [{id:'777', name:'相关示例'}] : [],
                   works: [], actors: [], series: [], description: '', is_favorite: marks[2].ids.includes(args.aid) }
               case 'get_favorites_index':
                 return null
@@ -257,7 +267,7 @@ const { chromium } = require('playwright-core'),
               case 'get_ranking':
                 if (mode === 'shell') return { total: 54, content: Array.from({ length: 54 }, (_, i) => example(90 + i)) }
                 if (mode.startsWith('single-menu')) return { total: 4, content: [52, 53, 54, 55].map(example) }
-                if (mode.startsWith('single') || mode === 'reader-tools') return { total: 1, content: [example(52)] }
+                if (mode.startsWith('single') || mode.startsWith('reader-')) return { total: 1, content: [example(52)] }
                 return { list: [], total: 0, content: [] }
               case 'get_serialization':
               case 'get_weekly':
@@ -417,9 +427,19 @@ const { chromium } = require('playwright-core'),
                 return structuredClone(result)
               case 'open_reader_by_id':
               case 'open_comic_reader':
+                if (mode === 'reader-prefetch') return {title:'单本示例52', chapters:[123,124].map(token=>
+                  ({token,title:'章节'+token,chapterId:token,online:false,pageCount:10}))}
                 return { title:'单本示例52', chapters:[{ token:123, title:'章节', chapterId:111, online:false, pageCount:2 }] }
               case 'reader_upscale_available': return true
-              case 'upscale_reader_page': throw 'mock unavailable'
+              case 'upscale_reader_page': {
+                if (mode !== 'reader-prefetch') throw 'mock unavailable'
+                if (window.finishPage) throw Error('overlapping upscale jobs')
+                await new Promise(resolve=>{window.finishPage=()=>{window.finishPage=null;resolve()}})
+                const canvas=document.createElement('canvas')
+                canvas.width=12;canvas.height=16
+                const blob=await new Promise(resolve=>canvas.toBlob(resolve))
+                return blob.arrayBuffer()
+              }
               case 'get_all_favorite_comics':
                 await new Promise(r=>setTimeout(r,800))
                 return [example(51)]
@@ -486,7 +506,12 @@ const { chromium } = require('playwright-core'),
         await p.setViewportSize({ width: 1366, height: 768 })
         await p.waitForTimeout(250)
         assert(await p.locator('.shell-rail').isVisible())
-        assert.equal(await p.locator('.shell-rail .nav-link').count(), 16)
+        assert.equal(await p.locator('.shell-rail .nav-link').count(), 18)
+        await p.locator('[data-nav=following]').click()
+        await p.getByText('請登入以查看目前帳號的關注清單').waitFor()
+        await p.locator('[data-nav=following-works]').click()
+        await p.locator('[data-page=following-works] .empty').waitFor()
+        assert(!await p.evaluate(()=>calls.some(([k])=>['author_following','author_works'].includes(k))))
         assert.equal(await p.evaluate(() => calls.filter(([k]) => ['get_user_profile','login','sync_favorites_overview','get_bookmark_sources'].includes(k)).length), 0)
         assert.deepEqual(errors, [])
         console.log('PASS shell: Traditional Chinese, signed-out controls, 150% display density, no background sign-in')
@@ -497,6 +522,25 @@ const { chromium } = require('playwright-core'),
         const button = p.locator('.shell-rail').getByRole('button', { name: label, exact: true })
         if (!(await button.isVisible())) await p.getByRole('button', { name: '功能导航' }).click()
         await button.click()
+      }
+      if (process.argv.includes('--advanced')) {
+        await require('./verify-search-flow.cjs')(p,false)
+        assert.deepEqual(errors,[])
+        return
+      }
+      if (process.argv.includes('--following')) {
+        await require('./verify-desktop-following.cjs')(p, nav)
+        assert.deepEqual(errors, [])
+        return
+      }
+      if (process.argv.includes('--author-transfer')) {
+        const test = require('./verify-author-transfer.cjs')
+        await test.install(p)
+        await nav('设置')
+        await p.locator('.utility-drawer nav').getByText('账号', { exact: true }).click()
+        await test.run(p, '2')
+        assert.deepEqual(errors, [])
+        return
       }
       if (mode === 'soutu') {
         const callsOf=cmd=>p.evaluate(k=>calls.filter(([name])=>name===k).map(([,a])=>a),cmd)
@@ -980,11 +1024,19 @@ const { chromium } = require('playwright-core'),
         await p.close()
         continue
       }
-      if (mode === 'reader-tools') {
+      if (mode.startsWith('reader-')) {
         await nav('排行榜')
         await p.locator('img[data-cover-id]:visible').first().click()
         const detail = p.locator('.detail-drawer')
         await detail.getByRole('button',{name:'阅读', exact:true}).first().click()
+        await p.locator('img.paged-image').waitFor()
+        if(mode==='reader-prefetch'){
+          await require('./verify-reader-prefetch.cjs')(p,assert)
+          assert.deepEqual(errors,[])
+          await p.close()
+          continue
+        }
+        await p.getByRole('button',{name:'上下滑动',exact:true}).click()
         const image = p.locator('[data-zoom-page] img').first()
         await image.waitFor()
         const width = (await image.boundingBox()).width
@@ -1076,7 +1128,11 @@ const { chromium } = require('playwright-core'),
         const tool = key => p.locator('[data-tool="' + key + '"]')
         const burger = p.locator('[aria-controls="desktop-navigation"]')
         assert.equal(await page.getAttribute('data-page'), 'search')
-        assert.equal(await rail.locator('[data-nav]').count(), 11)
+        const pages = await rail.locator('[data-nav]').evaluateAll(nodes => nodes.map(n => n.dataset.nav))
+        assert.equal(pages.length, 13)
+        assert.deepEqual(pages.slice(pages.indexOf('favorites-overview'),pages.indexOf('classification')+1),
+          ['favorites-overview','following','following-works','classification'])
+        assert.equal(await p.locator('[data-page^="following"]').count(), 0)
         assert.equal(await p.locator('[data-page="favorites-overview"]').count(), 0)
         assert.equal(await p.evaluate(() => calls.filter(([k]) => k === 'get_favorites_overview').length), 0)
         assert(await p.locator('.is-folded').count())
@@ -1149,6 +1205,7 @@ const { chromium } = require('playwright-core'),
         await burger.click()
         assert(await rail.isVisible())
         await snap('shell-narrow-nav')
+        assert(await rail.evaluate(el => el.scrollHeight <= el.clientHeight + 1))
         await p.keyboard.press('Escape')
         assert(!(await rail.isVisible()))
         await nav('排行榜')
@@ -1302,6 +1359,70 @@ const { chromium } = require('playwright-core'),
           await p.waitForTimeout(180)
         }
         const choose = async name => p.getByText(name, { exact: true }).filter({ visible: true }).last().click()
+        if (process.argv.includes('--matrix')) {
+          await nav('设置')
+          await p.locator('.utility-drawer nav button').filter({hasText:'界面'}).click()
+          await require('./verify-appearance-matrix.cjs')(p,false)
+          assert.deepEqual(errors,[])
+          return
+        }
+        if (process.argv.includes('--effects')) {
+          const settings = p.locator('.utility-drawer')
+          await nav('设置')
+          await settings.locator('nav button').filter({hasText:'界面'}).click()
+          const chooseEffect = async name => settings.locator('.effects').getByRole('button',{name,exact:true}).click()
+          await chooseEffect('经典')
+          assert.equal(await p.locator('html[data-floating]').count(),0)
+          await chooseEffect('现代悬浮')
+          assert.equal(await p.locator('.shell-rail').evaluate(el=>getComputedStyle(el).borderRadius),'18px')
+          await chooseEffect('玻璃效果')
+          await settings.locator('.motion input').uncheck()
+          assert.equal(await card(52).evaluate(el=>getComputedStyle(el).transitionDuration),'0s')
+          await settings.locator('.motion input').check()
+          await p.keyboard.press('Escape')
+          await settings.waitFor({state:'hidden',timeout:8000})
+          await img(52).hover()
+          await p.waitForTimeout(230)
+          assert.notEqual(await card(52).evaluate(el=>getComputedStyle(el).transform),'none')
+          assert.equal(await card(52).evaluate(el=>getComputedStyle(el).backdropFilter),'none')
+          if(process.env.QA_SHOTS) await p.screenshot({path:process.env.QA_SHOTS+'/desktop-effects.png'})
+          await img(52).click()
+          await p.locator('.detail-drawer').waitFor()
+          assert.notEqual(await p.locator('.detail-drawer').evaluate(el=>getComputedStyle(el).backgroundImage),'none')
+          await p.locator('.detail-drawer [data-action=back]').click()
+          await p.locator('.detail-drawer').waitFor({state:'hidden'})
+          assert.deepEqual(errors,[])
+          console.log('PASS desktop effects, hover, motion toggle and detail drawer')
+          return
+        }
+        if (process.argv.includes('--palette')) {
+          const reader = await p.context().newPage()
+          reader.setDefaultTimeout(3200)
+          reader.on('pageerror', e => errors.push(e.message))
+          await reader.goto('http://shelf.localhost/?reader')
+          await reader.waitForFunction(() => calls.some(([name]) => name === 'get_reader_window_target'))
+          // Interact with the settings window while the reader observes storage changes.
+          await p.bringToFront()
+          p.setDefaultTimeout(10000)
+          await nav('设置')
+          const drawer = p.locator('.utility-drawer')
+          await drawer.locator('nav button').filter({hasText:'界面'}).click()
+          for (const [name,id] of [['经典浅色','light'],['经典深色','dark'],['午夜黑粉','midnight'],['晨雾白青','mist']]) {
+            await drawer.getByRole('button',{name,exact:true}).click()
+            for (const page of [p,reader]) await page.locator('html[data-shelf-theme='+id+']').waitFor({state:'attached'})
+            for (const [n,key,color] of [[52,'orange','255, 146, 43'],[53,'blue','96, 179, 255'],[54,'purple','193, 146, 255']])
+              assert.equal(await badge(n,key).evaluate(el=>getComputedStyle(el).color),'rgb('+color+')')
+          }
+          await p.keyboard.press('Escape')
+          await drawer.waitFor({state:'hidden',timeout:8000})
+          await reader.close()
+          await tab('收藏总览')
+          await p.locator('.overview-library').waitFor()
+          assert.equal(await p.locator('.desktop-shell').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(243, 251, 250)')
+          assert.deepEqual(errors,[])
+          console.log('PASS desktop palettes, bookmark colors, overview and reader window sync')
+          return
+        }
         if (mode === 'single-menu-grid') {
           const views = p.locator('.browse-layout:visible')
           await views.getByTitle('列表模式').click()

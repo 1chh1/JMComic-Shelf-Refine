@@ -1,0 +1,152 @@
+/* Pushed pages, the reader and teleported overlays are outside the root track. */
+html[data-floating] {
+  --float-panel: var(--m-panel, #f6f7fa);
+  --float-page: var(--m-page, white);
+  --float-line: var(--m-line, #e7e9ed);
+  --float-tint: var(--m-tint, #fff0e6);
+  --float-shadow: 0 5px 16px #10142612, 0 1px 3px #1014260a;
+  --nav-inset: calc(12px + env(safe-area-inset-bottom, 0px));
+  --nav-clearance: calc(84px + var(--nav-inset));
+}
+html.night[data-floating] { --float-shadow: 0 6px 18px #0003, 0 1px 3px #0002; }
+html[data-floating] .shell > :is(.top-bar,.bottom-nav) {
+  border: 1px solid var(--float-line);
+  background-color: var(--float-panel);
+  box-shadow: var(--float-shadow);
+}
+html[data-floating] .shell > .top-bar {
+  margin: calc(9px + env(safe-area-inset-top, 0px)) 12px 5px;
+  padding: 5px 9px;
+  border-radius: 18px;
+  gap: 4px;
+}
+html[data-floating] .top-bar .root-heading {
+  font-size: 20px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-floating] .top-bar .bar-actions { gap: 3px; }
+html[data-floating] .top-bar .icon-button { background: transparent; }
+html[data-floating] .top-bar .icon-button:is(.is-open,:active) {
+  background: var(--float-tint);
+  color: var(--m-accent, #b74a06);
+}
+html[data-floating] .shell > .bottom-nav {
+  position: absolute;
+  z-index: 7;
+  bottom: var(--nav-inset);
+  inset-inline: 12px;
+  border-radius: 34px;
+  padding: 5px;
+  box-shadow: 0 5px 20px #0002, 0 1px 4px #0001;
+}
+html[data-floating] .bottom-nav button {
+  min-height: 52px;
+  padding: 5px 0;
+  line-height: 16px;
+  border-radius: 26px;
+  align-content: center;
+}
+html[data-floating] .bottom-nav button.chosen {
+  color: var(--m-accent, #b74a06);
+  background: var(--float-tint);
+}
+html[data-floating] .track > .slide > .screen-page {
+  padding-bottom: var(--nav-clearance);
+  scroll-padding-bottom: var(--nav-clearance);
+}
+html[data-floating] .shell .sign-sheet { max-height: 86vh; overflow-y: auto; }
+html[data-floating] .shell .exit-hint { bottom: var(--nav-clearance); }
+html[data-floating] .shell :is(.comic-grid,.follow-books) .comic-card {
+  padding: 4px 4px 7px;
+  border-radius: 14px;
+  background: var(--float-panel);
+  box-shadow: inset 0 0 0 1px var(--float-line), 0 2px 5px #0000000b;
+}
+html[data-floating] .comic-card .cover { border-radius: 10px; }
+html[data-floating] .shell :is(.resume,.profile-box,.about,.ai form,.screen .hero,.screen .chapters,.screen .description,.line-panel) {
+  border-radius: 16px;
+  background-color: var(--float-panel);
+  box-shadow: inset 0 0 0 1px var(--float-line), var(--float-shadow);
+}
+html[data-floating] .shell :is(.ref-chips button,.ref-field,.search-input,.search-button,.ai nav button,.tabs button) { border-radius: 20px; }
+html[data-floating] .shell :is(.search-input,.ref-field,.ai form):focus-within {
+  box-shadow: 0 0 0 2px var(--appearance-accent);
+}
+html[data-floating] :is(.mobile-sheet-mask,.sign-overlay) { background: #090d1a66; }
+html[data-floating] :is(.mobile-sheet-mask > .sheet,.sign-overlay > .sign-sheet) {
+  width: calc(100% - 16px);
+  margin: 0 auto 8px;
+  border-radius: 22px;
+  box-shadow: 0 8px 32px #0003;
+}
+html[data-floating] :is(.n-dialog,.n-card.n-modal,.n-dropdown-menu) { border-radius: 18px; }
+@media (max-width: 370px) {
+  html[data-floating] .shell > .top-bar { margin-inline: 5px; padding-inline: 4px; }
+  html[data-floating] .top-bar .bar-actions { gap: 0; }
+  html[data-floating] .top-bar .root-heading { font-size: 17px; padding-left: 2px; }
+  html[data-floating] .shell > .bottom-nav { inset-inline: 6px; }
+}
+@media (max-height: 560px) {
+  html[data-floating] { --nav-inset: calc(4px + env(safe-area-inset-bottom, 0px)); --nav-clearance: calc(68px + var(--nav-inset)); }
+  html[data-floating] .shell > .top-bar { margin-block: calc(3px + env(safe-area-inset-top, 0px)) 2px; padding-block: 1px; }
+  html[data-floating] .bottom-nav button { min-height: 44px; padding: 1px 0; gap: 1px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-floating][data-shelf-motion=on] :is(.bottom-nav button,.ref-chips button,.ai nav button,.top-bar .icon-button) {
+    transition: color 150ms, background-color 150ms;
+  }
+  html[data-floating][data-shelf-motion=on] :is(.mobile-sheet-mask > .sheet,.sign-overlay > .sign-sheet,.line-panel) {
+    animation: shelf-sheet-in 180ms ease-out;
+  }
+  html[data-floating][data-shelf-motion=on] .pushed .screen > .hero {
+    animation: shelf-sheet-in 150ms ease-out;
+  }
+}
+@keyframes shelf-sheet-in { from { opacity: .5; transform: translateY(10px); } }
+/* Leave the gesture-owned screen-page transform and loading feedback alone. */
+html[data-shelf-motion=off] :is(.shell .track,.reader-dock,.reader-head,.reader .rail,.progress-bar) { transition: none !important; }
+
+html[data-shelf-effect=glass] .shell { background-image: var(--glass-wash); }
+html[data-shelf-effect=glass] .shell > .top-bar,
+html[data-shelf-effect=glass] .shell :is(.resume,.profile-box,.about,.ai form,.screen .hero,.screen .description) {
+  background: var(--glass-light), var(--glass-surface, var(--float-panel));
+  border-color: var(--glass-rim);
+  box-shadow: var(--glass-edge), var(--float-shadow);
+}
+html[data-shelf-effect=glass] .shell > .bottom-nav {
+  background-image: var(--glass-light);
+  border-color: var(--glass-rim);
+  box-shadow: var(--glass-edge), inset 0 -1px 2px #ffffff4a, 0 6px 21px #0003;
+}
+html[data-shelf-effect=glass] .bottom-nav button.chosen {
+  background: var(--glass-selected);
+  box-shadow: var(--glass-edge);
+}
+html[data-shelf-effect=glass] :is(.mobile-sheet-mask > .sheet,.sign-overlay > .sign-sheet,.line-panel) {
+  background-image: var(--glass-light), var(--glass-wash);
+  background-color: var(--float-panel);
+  box-shadow: var(--glass-edge), 0 12px 32px #0004;
+}
+html[data-shelf-effect=glass] .mobile-sheet-mask .sheet-head {
+  background: var(--glass-light), var(--float-panel);
+}
+@supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, white 80%, transparent)) {
+  html[data-shelf-effect=glass] .shell:not(.reading) > .bottom-nav {
+    background-color: var(--glass-surface);
+    backdrop-filter: blur(12px) saturate(130%);
+  }
+  html[data-shelf-effect=glass] :is(.sign-overlay > .sign-sheet,.line-panel) {
+    background-color: var(--glass-dense);
+    backdrop-filter: blur(10px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  html[data-shelf-effect=glass] .shell:not(.reading) > .bottom-nav,
+  html[data-shelf-effect=glass] :is(.sign-overlay > .sign-sheet,.line-panel) {
+    backdrop-filter: none;
+    background-color: var(--float-panel);
+  }
+}

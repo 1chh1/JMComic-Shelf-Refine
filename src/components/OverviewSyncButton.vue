@@ -52,6 +52,7 @@ const { syncing, syncOne } = useOverviewSync(() => props.comicId)
   opacity: 1;
 }
 .single-overview.on-cover:hover {
-  background: #d96200;
+  background: var(--ui-primary, #d96200);
+  color: var(--ui-on-primary, white);
 }
 </style>

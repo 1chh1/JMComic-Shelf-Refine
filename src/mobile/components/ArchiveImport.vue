@@ -48,8 +48,8 @@ async function commit(){
 </MobileSheet>
 </template>
 <style scoped>
-.danger{color:#bf4030;background:none;border:0;padding:10px 4px;font-size:13px}
+.danger{color:var(--ui-danger, #bf4030);background:none;border:0;padding:10px 4px;font-size:13px}
 
-button.import81{display:inline-flex;align-items:center;gap:5px;background:#ffefe5;color:#bb4710;border:none;padding:9px 12px;border-radius:12px;font-size:13px;font-weight:600}
-.numbers,.buttons{display:flex;gap:10px;margin-top:17px}.numbers span,.buttons button{background:#f4f5f8;padding:12px 6px;text-align:center;border-radius:12px;flex:1;border:none}.numbers strong{display:block;font-size:22px}.review81 p{color:#616979;line-height:1.75}.review81 .alert{color:#b14c14}.buttons button:last-child{background:#e86028;color:#fff}
+button.import81{display:inline-flex;align-items:center;gap:5px;background:var(--ui-tint, var(--m-panel, #ffefe5));color:var(--m-accent, #bb4710);border:none;padding:9px 12px;border-radius:12px;font-size:13px;font-weight:600}
+.numbers,.buttons{display:flex;gap:10px;margin-top:17px}.numbers span,.buttons button{background:var(--m-panel, #f4f5f8);padding:12px 6px;text-align:center;border-radius:12px;flex:1;border:none}.numbers strong{display:block;font-size:22px}.review81 p{color:var(--m-muted, #616979);line-height:1.75}.review81 .alert{color:var(--ui-warning, #b14c14)}.buttons button:last-child{background:var(--ui-primary, #e86028);color:var(--ui-on-primary, #fff)}
 </style>

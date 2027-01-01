@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTabSwipe } from '../usePagerSwipe'
 import { computed, ref, watch } from 'vue'
 import { PhArrowClockwise, PhCaretRight, PhPause, PhTrash } from '@phosphor-icons/vue'
 import { useDialog } from 'naive-ui'
@@ -14,8 +15,11 @@ import ResourceLibrary from './ResourceLibrary.vue'
 import type { DetailTarget } from '../useNavStack.ts'
 import { resources } from '../resources.ts'
 
+defineProps<{ active: boolean }>()
 const emit=defineEmits<{navigate:[screen:'detail',target:DetailTarget]}>()
-const area=ref('下载')
+const areas=['下载','画廊','历史']
+const area=ref(areas[0])
+useTabSwipe('local',computed(()=>areas.indexOf(area.value)),areas.length,i=>{area.value=areas[i]})
 const tab=ref('任务')
 const failures=ref<Record<number,string>>({})
 /// 任务页：下载和导出任务共用一个列表，暂停 / 继续 / 删除复用 bindings 里的任务命令
@@ -190,9 +194,9 @@ function removeTask(row: TaskRow) {
 
 <template>
   <section class="screen">
-    <nav class="tabs"><button v-for="name in ['下载','画廊','历史']" :key="name" :class="{active:area===name}" @click="area=name">{{name}}</button></nav>
+    <nav class="tabs"><button v-for="name in areas" :key="name" :class="{active:area===name}" @click="area=name">{{name}}</button></nav>
     <HistoryScreen v-if="area==='历史'" @navigate="(_,target)=>target && emit('navigate','detail',target)" />
-    <ResourceLibrary v-else-if="area==='画廊'" tab="画廊" @detail="emit('navigate','detail',$event)" />
+    <ResourceLibrary v-else-if="area==='画廊'" tab="画廊" :active="active" @detail="emit('navigate','detail',$event)" />
     <template v-else>
     <nav class="tabs"><button v-for="name in ['任务','本地漫画']" :key="name" :class="{active:tab===name}" @click="tab=name">{{name}}</button></nav>
     <ResourceLibrary v-if="tab!=='任务'" :tab="tab" @detail="emit('navigate','detail',$event)" />
@@ -248,10 +252,10 @@ function removeTask(row: TaskRow) {
 </template>
 
 <style scoped>
-.tabs{display:flex;background:white;border-radius:14px;padding:4px}
-.tabs button{flex:1;padding:10px 0;border:none;border-radius:11px;background:none;color:#706476;font-size:14px}
-.tabs .active{background:#fce7ec;color:#b83558;font-weight:600}
-.failure{color:#ad3346;font-size:13px;margin:0}
+.tabs{display:flex;background:var(--m-page, white);border-radius:14px;padding:4px}
+.tabs button{flex:1;padding:10px 0;border:none;border-radius:11px;background:none;color:var(--m-muted, #706476);font-size:14px}
+.tabs .active{background:var(--m-tint, #fce7ec);color:var(--m-accent, #b83558);font-weight:600}
+.failure{color:var(--ui-danger, #ad3346);font-size:13px;margin:0}
 .screen {
   display: flex;
   flex-direction: column;
@@ -284,7 +288,7 @@ function removeTask(row: TaskRow) {
 }
 
 .count {
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -297,14 +301,14 @@ function removeTask(row: TaskRow) {
   height: 28px;
   border: none;
   border-radius: 50%;
-  background: #ebebeb;
-  color: #666;
+  background: var(--m-panel, #ebebeb);
+  color: var(--m-muted, #666);
 }
 
 .empty {
   margin: 0;
   padding: 64px 24px;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 13px;
   text-align: center;
 }
@@ -324,7 +328,7 @@ function removeTask(row: TaskRow) {
   gap: 6px;
   padding: 12px;
   border-radius: 12px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .task-head {
@@ -342,13 +346,13 @@ function removeTask(row: TaskRow) {
 }
 
 .badge.download {
-  background: #eef4ff;
-  color: #2e73fc;
+  background: var(--m-panel, #eef4ff);
+  color: var(--m-info, #2e73fc);
 }
 
 .badge.export {
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
 }
 
 .task-title {
@@ -366,29 +370,29 @@ function removeTask(row: TaskRow) {
 }
 
 .task-state.running {
-  color: #2e73fc;
+  color: var(--m-info, #2e73fc);
 }
 
 .task-state.queued {
-  color: #888;
+  color: var(--m-muted, #888);
 }
 
 .task-state.paused {
-  color: #d99a00;
+  color: var(--ui-warning, #d99a00);
 }
 
 .task-state.failed {
-  color: #e03131;
+  color: var(--ui-danger, #e03131);
 }
 
 .task-state.done {
-  color: #18a058;
+  color: var(--m-success, #18a058);
 }
 
 .task-sub {
   overflow: hidden;
   margin: 0;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -405,7 +409,7 @@ function removeTask(row: TaskRow) {
   height: 5px;
   overflow: hidden;
   border-radius: 999px;
-  background: #f0f0f0;
+  background: var(--m-panel, #f0f0f0);
 }
 
 .progress-bar {
@@ -430,7 +434,7 @@ function removeTask(row: TaskRow) {
 
 .progress-text {
   flex: 0 0 auto;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 11px;
 }
 
@@ -445,15 +449,15 @@ function removeTask(row: TaskRow) {
   align-items: center;
   gap: 4px;
   padding: 5px 12px;
-  border: 1px solid #e8e8e8;
+  border: 1px solid var(--m-line, #e8e8e8);
   border-radius: 999px;
-  background: #fff;
-  color: #555;
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #555);
   font-size: 12px;
 }
 
 .action.danger {
-  border-color: #ffd9d9;
-  color: #e03131;
+  border-color: var(--ui-danger, #ffd9d9);
+  color: var(--ui-danger, #e03131);
 }
 </style>

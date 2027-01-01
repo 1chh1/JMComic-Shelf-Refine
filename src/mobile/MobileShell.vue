@@ -30,13 +30,14 @@ import TasksScreen from './screens/TasksScreen.vue'
 import HistoryScreen from './screens/HistoryScreen.vue'
 import NovelScreen from './screens/NovelScreen.vue'
 import RankingScreen from './screens/RankingScreen.vue'
-import { isNovelTarget, isSearchTarget, useOverlayLayer, useNavStack } from './useNavStack.ts'
+import { isAuthorTarget, isNovelTarget, isSearchTarget, useOverlayLayer, useNavStack } from './useNavStack.ts'
+import FollowingScreen from './screens/FollowingScreen.vue'
 import type { NavEntry, ScreenTarget, MobileScreen } from './useNavStack.ts'
 import { retryResult } from './netRetry.ts'
 import { useTaskProgress } from './useTaskProgress.ts'
 import { refreshFavoriteFolders } from '../favoriteFolders.ts'
 import { SHELL_SCREENS, SHELL_SCREEN_COMPONENTS, isShellScreen } from './shellScreens.ts'
-import { usePagerSwipe } from './usePagerSwipe.ts'
+import { provideRootSwipe } from './usePagerSwipe.ts'
 
 useSwipeDismiss()
 
@@ -66,14 +67,12 @@ const novelTarget = computed(() => {
   return isNovelTarget(target) ? target.novel : undefined
 })
 
-/// 根屏分页器：5 屏横向排列，顺序来自 SHELL_SCREENS（滑动 / 扇形菜单 / 高亮共用）
-const pagerEl = ref<HTMLElement>()
+/// 根屏顺序来自 SHELL_SCREENS，仅点击导航时移动轨道。
 const activeIndex = ref(0)
 /// 已经打开过的屏（访问过就保留，返回时数据/位置都还在）
 const visitedScreens = ref<Set<string>>(new Set([SHELL_SCREENS[0]]))
 
 const PUSHED_VIEWS: Partial<Record<MobileScreen, Component>> = {
-  tasks: TasksScreen,
   history: HistoryScreen,
   novel: NovelScreen,
   ranking: RankingScreen,
@@ -85,18 +84,27 @@ interface PushedLayer {
   props: Record<string, unknown>
 }
 function layerFromEntry(entry: NavEntry, index: number): PushedLayer | undefined {
+  if (entry.screen === 'authorWorks' && isAuthorTarget(entry.target)) {
+    return { key: index, view: FollowingScreen, props: { author: entry.target.authorName, active: index === stack.value.length - 2 } }
+  }
   if (entry.screen === 'detail') {
     if (isNovelTarget(entry.target)) {
       return { key: index, view: NovelDetailScreen, props: { novel: entry.target.novel } }
     }
-    if (isSearchTarget(entry.target) || entry.target === undefined) {
+    if (isSearchTarget(entry.target) || isAuthorTarget(entry.target) || entry.target === undefined) {
       return { key: index, view: DetailScreen, props: { detail: undefined } }
     }
     return { key: index, view: DetailScreen, props: { detail: entry.target } }
   }
+  if (entry.screen === 'novel' && isSearchTarget(entry.target)) {
+    return { key: index, view: NovelScreen, props: { initialKeyword: entry.target.keyword } }
+  }
   if (entry.screen === 'search') {
     const keyword = isSearchTarget(entry.target) ? entry.target.keyword : undefined
     return { key: index, view: SearchScreen, props: keyword === undefined ? {} : { initialKeyword: keyword } }
+  }
+  if (entry.screen === 'tasks') {
+    return { key: index, view: TasksScreen, props: { active: index === stack.value.length - 2 } }
   }
   const view = PUSHED_VIEWS[entry.screen]
   return view === undefined ? undefined : { key: index, view, props: {} }
@@ -117,7 +125,7 @@ function onPushedSearch(keyword: string) {
   searchComicTag(keyword)
 }
 
-/// 实际挂载的屏：已访问的 + 当前屏左右相邻各一屏。
+/// 仅挂载已访问的根屏。
 const mountedScreens = visitedScreens
 
 function switchTo(screen: MobileScreen) {
@@ -132,23 +140,18 @@ function switchTo(screen: MobileScreen) {
   }
 }
 
-const { dragX, dragging, settleMs } = usePagerSwipe({
-  element: pagerEl,
-  count: SHELL_SCREENS.length,
-  index: activeIndex,
-  enabled: () => !hasPushed.value && !barPanel.value,
-  onCommit: (next) => switchTo(SHELL_SCREENS[next]),
-})
+provideRootSwipe(screen => !hasPushed.value && current.value === screen && !barPanel.value &&
+  !store.readerTarget && !store.novelReaderTarget)
 
 const trackStyle = computed(() => ({
-  transform: `translate3d(calc(${-activeIndex.value * 100}% + ${dragX.value}px), 0, 0)`,
-  transition: dragging.value ? 'none' : `transform ${settleMs}ms cubic-bezier(0.22, 0.8, 0.36, 1)`,
+  transform: `translate3d(${-activeIndex.value * 100}%, 0, 0)`,
+  transition: `transform 280ms cubic-bezier(0.22, 0.8, 0.36, 1)`,
 }))
 
 watch(
   current,
   (screen) => {
-    // 只有栈底根屏才驱动四屏分页器；压入的搜索页也会叫 search，
+    // 只有栈底根屏才驱动根屏分页器；压入的搜索页也会叫 search，
     // 不能让它把底下的根屏滚到搜索页
     if (stack.value.length !== 1 || !isShellScreen(screen)) {
       return
@@ -513,14 +516,13 @@ function searchComicTag(keyword: string) {
 
 /// 小说详情里点标签：压一层小说屏，由它接住关键词搜小说
 function searchNovelTag(keyword: string) {
-  store.pendingNovelSearch = keyword
-  navigate('novel')
+  navigate('novel', { keyword })
 }
 
 /// Root navigation stays independent of pushed detail and reader layers.
 const roots = [PhCompass,PhBooks,PhSparkle, PhFolderSimple,PhUser]
 const labels = ['发现','书架','AI 搜索','本地','我的']
-const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品详情',novel:'小说',tasks:'任务',ranking:'排行榜',history:'历史'}
+const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品详情',novel:'小说',tasks:'任务',ranking:'排行榜',history:'历史',authorWorks:'作者作品'}
 </script>
 
 <template>
@@ -528,7 +530,7 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
     <button v-if="bootFailed" @click="retryBoot">读取设置失败，点击重试</button><template v-else><loading-spinner :size="16" /><span>{{ t('mobile.loading') }}</span></template>
   </div>
 
-  <div v-else class="shell" :inert="switching">
+  <div v-else class="shell" :class="{ reading: store.readerTarget || store.novelReaderTarget }" :inert="switching">
     <div v-if="switching" role="status" class="auth-status">正在核实账号…</div>
     <!-- 线路面板的遮罩：压在内容上、顶栏之下，点空白处关面板但顶栏按钮照常可点 -->
     <div v-if="linePanelOpen" class="panel-scrim" @click="closeBarPanel()" />
@@ -586,13 +588,14 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
 
     <main class="screen-host">
       <!-- 5 屏横向分页：顺序来自 SHELL_SCREENS，跟手位移 + 松手切换 -->
-      <div ref="pagerEl" class="pager">
-        <div class="track" :class="{ 'is-dragging': dragging }" :style="trackStyle">
+      <div class="pager">
+        <div class="track" :style="trackStyle">
           <!-- 屏按 flex 顺序并排，位移只由轨道负责，别在屏上再加一次 -->
           <div v-for="(screen,index) in SHELL_SCREENS" :key="epoch+screen" class="slide" :inert="hasPushed || index!==activeIndex">
             <screen-page
               v-if="mountedScreens.has(screen)"
               :view="SHELL_SCREEN_COMPONENTS[screen]"
+              :view-props="['local','favorite','discover'].includes(screen) ? { active: current === screen } : undefined"
               @navigate="navigate"
               @login="loginDialogShowing = true" />
           </div>
@@ -615,7 +618,7 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
       </div>
     </main>
 
-    <nav v-if="!hasPushed" class="bottom-nav"><button v-for="(item,i) in SHELL_SCREENS" :key="item" :class="{chosen:current===item}" @click="switchTo(item)"><component :is="roots[i]" :size="25" :weight="current===item?'fill':'regular'"/>{{labels[i]}}</button></nav>
+    <nav v-if="!hasPushed" class="bottom-nav"><button v-for="(item,i) in SHELL_SCREENS" :key="item" :aria-current="current===item?'page':undefined" :class="{chosen:current===item}" @click="switchTo(item)"><component :is="roots[i]" :size="25" :weight="current===item?'fill':'regular'"/>{{labels[i]}}</button></nav>
 
     <div v-if="exitHintVisible" class="exit-hint">{{ t('mobile.exitHint') }}</div>
 
@@ -673,10 +676,10 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
 
 <style scoped>
 .root-heading{font-size:23px;flex:1;letter-spacing:-.6px;padding-left:6px}
-.profile-dot{background:#e1eef5;color:#24617b;border-radius:50%;border:0;width:36px;height:36px;font-size:12px;font-weight:700}
-.bottom-nav{display:flex;border-top:1px solid #edf0f3;background:white;padding:7px 0 calc(7px + env(safe-area-inset-bottom));flex:none}
-.bottom-nav button{display:grid;justify-items:center;gap:3px;flex:1;min-width:0;white-space:nowrap;padding:4px;border:none;background:none;color:#737987;font-size:12px}
-.bottom-nav .chosen{color:#ed672b;font-weight:700}
+.profile-dot{background:var(--m-tint, #e1eef5);color:var(--m-accent, #24617b);border-radius:50%;border:0;width:36px;height:36px;font-size:12px;font-weight:700}
+.bottom-nav{display:flex;border-top:1px solid var(--m-line, #edf0f3);background:var(--m-page, white);padding:7px 0 calc(7px + env(safe-area-inset-bottom));flex:none}
+.bottom-nav button{display:grid;justify-items:center;gap:3px;flex:1;min-width:0;white-space:nowrap;padding:4px;border:none;background:none;color:var(--m-muted, #737987);font-size:12px}
+.bottom-nav .chosen{color:var(--m-accent, #ed672b);font-weight:700}
 
 .loading {
   position: fixed;
@@ -686,8 +689,8 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   align-items: center;
   justify-content: center;
   gap: 14px;
-  background: #fff;
-  color: #ff7a00;
+  background: var(--m-page, #fff);
+  color: var(--m-accent, #ff7a00);
   font-size: 13px;
 }
 
@@ -696,8 +699,8 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: #fff;
-  color: #1f1f1f;
+  background: var(--m-page, #fff);
+  color: var(--m-ink, #1f1f1f);
 }
 
 .top-bar {
@@ -709,8 +712,8 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   gap: 8px;
   padding: 6px 10px;
   padding-top: calc(6px + env(safe-area-inset-top));
-  border-bottom: 1px solid #ececec;
-  background: #fff;
+  border-bottom: 1px solid var(--m-line, #ececec);
+  background: var(--m-page, #fff);
 }
 
 .user {
@@ -753,14 +756,14 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   height: 38px;
   border: none;
   border-radius: 50%;
-  background: #f4f4f4;
-  color: #444;
+  background: var(--m-panel, #f4f4f4);
+  color: var(--m-ink, #444);
 }
 
 /* 开着的窗体按钮：和线路面板/签到面板的高亮呼应 */
 .icon-button.is-open {
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
 }
 
 /* 线路面板遮罩：压在内容上、顶栏之下，只负责「点外面关掉」 */
@@ -776,13 +779,13 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
 }
 
 .sign-button.unsigned {
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
 }
 
 .sign-button.signed {
-  background: #f4f4f4;
-  color: #aaa;
+  background: var(--m-panel, #f4f4f4);
+  color: var(--m-muted, #aaa);
 }
 
 .sign-dot {
@@ -791,7 +794,7 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   right: 2px;
   width: 8px;
   height: 8px;
-  border: 2px solid #fff;
+  border: 2px solid var(--m-line, #fff);
   border-radius: 50%;
   background: #f04438;
   box-sizing: content-box;
@@ -813,7 +816,7 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   width: 100%;
   padding: 14px 16px calc(18px + env(safe-area-inset-bottom));
   border-radius: 16px 16px 0 0;
-  background: #fff;
+  background: var(--m-page, #fff);
   box-shadow: 0 -4px 18px rgb(0 0 0 / 12%);
 }
 
@@ -833,22 +836,22 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   height: 30px;
   border: none;
   border-radius: 50%;
-  background: #f3f3f3;
-  color: #666;
+  background: var(--m-panel, #f3f3f3);
+  color: var(--m-muted, #666);
   font-size: 18px;
   line-height: 30px;
 }
 
 .sign-state {
   margin: 0;
-  color: #333;
+  color: var(--m-ink, #333);
   font-size: 14px;
 }
 
 .sign-days,
 .sign-event {
   margin: 0;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 
@@ -857,15 +860,15 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   padding: 10px 0;
   border: none;
   border-radius: 999px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 14px;
   font-weight: 600;
 }
 
 .sign-action:disabled {
-  background: #f0f0f0;
-  color: #999;
+  background: var(--m-panel, #f0f0f0);
+  color: var(--m-muted, #999);
 }
 
 .task-badge {
@@ -874,10 +877,10 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   right: -1px;
   min-width: 18px;
   padding: 0 4px;
-  border: 2px solid #fff;
+  border: 2px solid var(--m-line, #fff);
   border-radius: 999px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 10px;
   font-weight: 600;
   line-height: 14px;
@@ -903,11 +906,6 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
   height: 100%;
 }
 
-/* 只在跟手拖动时提升为合成层：常驻会让整个 5 屏轨道变成一个巨大的图层 */
-.track.is-dragging {
-  will-change: transform;
-}
-
 .slide {
   flex: 0 0 100%;
   height: 100%;
@@ -924,7 +922,7 @@ const pages:Partial<Record<MobileScreen,string>>={search:'搜索',detail:'作品
 .pushed {
   position: absolute;
   inset: 0;
-  background: #f5f5f6;
+  background: var(--m-panel, #f5f5f6);
 }
 
 .exit-hint {

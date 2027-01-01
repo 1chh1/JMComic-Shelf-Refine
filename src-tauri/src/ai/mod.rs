@@ -9,12 +9,12 @@ use tokio::sync::oneshot;
 
 #[cfg(windows)]
 mod vault;
-#[cfg(target_os="android")]
-#[path="android_vault.rs"]
+#[cfg(target_os = "android")]
+#[path = "android_vault.rs"]
 mod vault;
-#[cfg(target_os="android")]
+#[cfg(target_os = "android")]
 pub(crate) use vault::reset as reset_models;
-#[cfg(not(any(windows,target_os="android")))]
+#[cfg(not(any(windows, target_os = "android")))]
 mod vault {
     pub(super) fn read(_: &str) -> Result<Option<String>, String> {
         Err("vault".into())
@@ -142,6 +142,13 @@ pub(crate) async fn ai_request(window: WebviewWindow, request: Request) -> Resul
     result
 }
 
+fn chat_body(r: &Request) -> Value {
+    json!({
+        "model": r.model, "stream":false, "max_tokens": r.max_tokens.clamp(128,8192),
+        "messages":[{"role":"system","content":r.system},{"role":"user","content":r.input}]
+    })
+}
+
 async fn send(base: &str, key: &str, r: &Request) -> Result<Value, String> {
     let client = Client::builder()
         .https_only(true)
@@ -150,32 +157,44 @@ async fn send(base: &str, key: &str, r: &Request) -> Result<Value, String> {
         .build()
         .map_err(|_| "network")?;
     let req = match r.kind.as_str() {
-        "embedding" if !r.model.trim().is_empty() && r.model.len() <= 200 && r.input.len() <= 196608 => {
+        "embedding"
+            if !r.model.trim().is_empty() && r.model.len() <= 200 && r.input.len() <= 196608 =>
+        {
             let inputs: Vec<String> = serde_json::from_str(&r.input).map_err(|_| "params")?;
-            if !(1..=10).contains(&inputs.len()) || inputs.iter().any(|s| s.trim().is_empty() || s.len()>16000) {return Err("params".into());}
+            if !(1..=10).contains(&inputs.len())
+                || inputs
+                    .iter()
+                    .any(|s| s.trim().is_empty() || s.len() > 16000)
+            {
+                return Err("params".into());
+            }
             let mut body = json!({"model":r.model, "input":inputs, "encoding_format":"float"});
             if let Some(d) = r.dimensions {
-                if !(64..=4096).contains(&d) { return Err("params".into()); }
+                if !(64..=4096).contains(&d) {
+                    return Err("params".into());
+                }
                 body["dimensions"] = json!(d);
             }
             client.post(format!("{base}/embeddings")).json(&body)
         }
         "models" => client.get(format!("{base}/models")),
-        "chat" if !r.model.trim().is_empty() && r.model.len() <= 256 && r.system.len() <= 8192 && r.input.len() <= 196608 => {
-            client.post(format!("{base}/chat/completions")).json(&json!({
-                "model": r.model, "stream":false, "max_tokens": r.max_tokens.clamp(128,8192),
-                "messages":[{"role":"system","content":r.system},{"role":"user","content":r.input}]
-            }))
+        "chat"
+            if !r.model.trim().is_empty()
+                && r.model.len() <= 256
+                && r.system.len() <= 8192
+                && r.input.len() <= 196608 =>
+        {
+            client
+                .post(format!("{base}/chat/completions"))
+                .json(&chat_body(r))
         }
         _ => return Err("params".into()),
     };
-    let mut response = req.bearer_auth(key).send().await.map_err(|e| {
-        if e.is_timeout() {
-            "timeout"
-        } else {
-            "network"
-        }
-    })?;
+    let mut response = req
+        .bearer_auth(key)
+        .send()
+        .await
+        .map_err(|e| if e.is_timeout() { "timeout" } else { "network" })?;
     if !response.status().is_success() {
         return Err(format!("http{}", response.status().as_u16()));
     }
@@ -228,16 +247,58 @@ async fn send(base: &str, key: &str, r: &Request) -> Result<Value, String> {
         }
         return Ok(json!({"models":ids}));
     }
-    let text = data
-        .pointer("/choices/0/message/content")
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .ok_or("format")?;
+    completion(&data, cfg!(target_os = "android"))
+}
+
+fn completion(data: &Value, mobile: bool) -> Result<Value, String> {
+    let content = data.pointer("/choices/0/message/content").ok_or("format")?;
+    let text = match content {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) if mobile => parts
+            .iter()
+            .filter(|p| matches!(p["type"].as_str(), Some("text" | "output_text") | None))
+            .filter_map(|p| p["text"].as_str())
+            .collect(),
+        Value::Object(_) if mobile => content.to_string(),
+        _ => return Err("format".into()),
+    };
+    if text.trim().is_empty() {
+        return Err("format".into());
+    }
     Ok(json!({"text":text,"tokens":data.pointer("/usage/total_tokens").and_then(Value::as_u64)}))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn compatible_chat_json() {
+        use super::{chat_body, completion, Request};
+        use serde_json::json;
+        let request: Request = serde_json::from_value(json!({
+            "id":"offline", "kind":"chat", "model":"other", "base":"https://example.org/v1",
+            "timeout":60, "maxTokens":512, "system":"JSON", "input":"query"
+        }))
+        .unwrap();
+        let body = chat_body(&request);
+        assert_eq!(body["stream"], false);
+        assert_eq!(body["model"], "other");
+        assert_eq!(body["max_tokens"], 512);
+        assert!(body.get("response_format").is_none() && body.get("thinking").is_none());
+        let reply = |content| json!({"choices":[{"message":{"content":content,"reasoning_content":"ignored"}}]});
+        let plain = reply(json!("<think>ignore</think>{}"));
+        assert_eq!(completion(&plain, false), completion(&plain, true));
+        let blocks = reply(
+            json!([{"type":"reasoning","text":"ignore"},{"type":"text","text":"{"},{"text":"}"}]),
+        );
+        assert_eq!(completion(&blocks, true).unwrap()["text"], "{}");
+        assert!(completion(&blocks, false).is_err());
+        assert_eq!(
+            completion(&reply(json!({"terms":[]})), true).unwrap()["text"],
+            r#"{"terms":[]}"#
+        );
+        assert!(completion(&reply(json!("  ")), true).is_err());
+    }
+
     #[test]
     fn endpoint_binding() {
         assert_eq!(

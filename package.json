@@ -1,7 +1,7 @@
 {
   "name": "jmcomic-shelf",
   "private": true,
-  "version": "7.4.2",
+  "version": "7.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

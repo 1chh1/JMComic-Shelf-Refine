@@ -61,14 +61,14 @@ const { t } = useI18n()
 .skeleton-cover {
   aspect-ratio: 3 / 4;
   border-radius: 6px;
-  background: #f0f0f0;
+  background: var(--m-panel, #f0f0f0);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
 .skeleton-line {
   height: 10px;
   border-radius: 5px;
-  background: #f0f0f0;
+  background: var(--m-panel, #f0f0f0);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
@@ -82,7 +82,7 @@ const { t } = useI18n()
   align-items: center;
   gap: 14px;
   padding: 64px 24px;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 13px;
   text-align: center;
 }
@@ -93,10 +93,10 @@ const { t } = useI18n()
 
 .retry {
   padding: 8px 24px;
-  border: 1px solid #ffd0a6;
+  border: 1px solid var(--m-line, #ffd0a6);
   border-radius: 999px;
-  background: #fff;
-  color: #d96200;
+  background: var(--m-page, #fff);
+  color: var(--m-accent, #d96200);
   font-size: 13px;
 }
 

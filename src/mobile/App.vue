@@ -3,7 +3,6 @@ import {night} from './theme'
 import {darkTheme} from 'naive-ui'
 import { computed } from 'vue'
 import {
-  GlobalThemeOverrides,
   NConfigProvider,
   NDialogProvider,
   NMessageProvider,
@@ -12,25 +11,13 @@ import {
   zhCN,
   zhTW,
 } from 'naive-ui'
+import { themeOverrides } from '../shared/naiveAppearance'
+import '../shared/glass.css'
+import './effects.css'
 import MobileShell from './MobileShell.vue'
 import { locale } from '../i18n.ts'
 const naiveLocale = computed(() => ({ 'zh-CN': zhCN, 'zh-TW': zhTW })[locale.value])
 
-const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#FF7A00',
-    primaryColorHover: '#FFB152',
-    primaryColorPressed: '#D96200',
-    primaryColorSuppl: '#FFB152',
-    borderRadius: '4px',
-    borderRadiusSmall: '3px',
-    heightMedium: '32px',
-  },
-  Button: {
-    paddingSmall: '0 8px',
-    paddingMedium: '0 12px',
-  },
-}
 </script>
 
 <template>

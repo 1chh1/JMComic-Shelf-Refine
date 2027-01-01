@@ -736,3 +736,5 @@ mod decrypt_tests {
 }
 
 mod client;
+#[cfg(any(desktop,target_os="android"))]
+pub(crate) mod author;

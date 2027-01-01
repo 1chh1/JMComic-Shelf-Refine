@@ -18,7 +18,8 @@ struct Snapshot {
     local: Local,
     archive: Archive,
 }
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
+#[cfg_attr(test, allow(dead_code))]
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum Action {
@@ -33,6 +34,11 @@ pub(crate) enum Action {
     },
     Cancel {
         token: String,
+    },
+    SetHidden {
+        revision: String,
+        id: i64,
+        hidden: bool,
     },
     Edit {
         revision: String,
@@ -258,6 +264,30 @@ struct Store {
     pending: Option<Pending>,
 }
 impl Store {
+    fn set_hidden(
+        &mut self,
+        dir: &Path,
+        revision: &str,
+        id: i64,
+        hidden: bool,
+    ) -> eyre::Result<Snapshot> {
+        let (local, mut data) = load_at(dir)?;
+        ensure!(
+            id > 0 && local.revision == revision && notes::has_source(&data, id),
+            "档案已变化，请重新打开"
+        );
+        // Visibility belongs to the whole book. Never record a favorite mutation.
+        if hidden {
+            data.hidden.insert(id);
+        } else {
+            data.hidden.remove(&id);
+        }
+        let file = snapshot(local, data)?;
+        persist(dir, &file)?;
+        self.pending = None;
+        Ok(file)
+    }
+
     fn preview(&mut self, dir: &Path, other: Overview) -> eyre::Result<Value> {
         let (local, mut data) = load_at(dir)?;
         let base = local.revision.clone();
@@ -401,6 +431,9 @@ pub(crate) mod android {
                         store.pending = None
                     }
                     Ok(Value::Null)
+                }
+                Action::SetHidden { revision, id, hidden } => {
+                    saved(store.set_hidden(&dir, &revision, id, hidden)?)
                 }
                 Action::Edit {
                     revision,

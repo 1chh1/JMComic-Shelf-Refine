@@ -15,6 +15,7 @@ const file=shallowRef<File>()
 export const archive=computed(()=>file.value?.archive)
 export const revision=computed(()=>file.value?.revision||'')
 export const temporaryActive=ref(false)
+export const followingActive=ref(false)
 export const overviewActive=ref(false)
 try{overviewActive.value=localStorage.getItem('view:mobileShelf')==='overview'}catch{/* session only */}
 watch(overviewActive,value=>{try{localStorage.setItem('view:mobileShelf',value?'overview':'current')}catch{/* session only */}})

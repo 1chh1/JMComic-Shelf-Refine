@@ -310,10 +310,12 @@ class MainActivity : TauriActivity() {
 
     // 状态栏/导航栏跟应用背景一致（白底深色图标），避免状态栏保留主题默认的紫色主色
     private var night = false
+    private var barColor = BAR_COLOR
     private fun applySystemBars() {
-        val bar = if (night) 0xff18191e.toInt() else BAR_COLOR
+        // API 24–25 cannot show dark navigation icons on a light bar.
+        val bar = barColor
         window.statusBarColor = bar
-        window.navigationBarColor = bar
+        window.navigationBarColor = if (!night && Build.VERSION.SDK_INT < 26) 0xff18191e.toInt() else bar
         // decorView 还没 attach 时拿 insetsController 会空指针：等一帧再设图标明暗
         window.decorView.post {
             runCatching {
@@ -518,8 +520,30 @@ class MainActivity : TauriActivity() {
     // JS 桥（window.JMGallery）：方法必须带 @JavascriptInterface 才会暴露给网页
     class GalleryBridge(private val host: MainActivity) {
         @JavascriptInterface
+        fun androidVersion(): String = runCatching {
+            host.packageManager.getPackageInfo(host.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+
+        @JavascriptInterface
+        fun openProject(release: Boolean): Boolean = runCatching {
+            val home = "https://github.com/1chh1/JMComic-Shelf-Refine"
+            val url = android.net.Uri.parse(if (release) "$home/releases/latest" else home)
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, url).addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+            intent.putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+            host.startActivity(intent)
+            true
+        }.getOrDefault(false)
+
+        @JavascriptInterface
         fun setNight(enabled: Boolean) {
+            setSystemPalette(if (enabled) 0x18191e else 0xffffff, enabled)
+        }
+
+        @JavascriptInterface
+        fun setSystemPalette(rgb: Int, enabled: Boolean) {
+            if (rgb !in 0..0xffffff) return
             host.runOnUiThread {
+                host.barColor = rgb or 0xff000000.toInt()
                 host.night = enabled
                 host.applySystemBars()
             }

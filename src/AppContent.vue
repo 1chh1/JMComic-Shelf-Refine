@@ -14,6 +14,7 @@ import ShellPage from './desktop/ShellPage.vue'
 import FavoritePane from './panes/FavoritePane.vue'
 import AiPane from './panes/AiPane.vue'
 import FavoritesOverviewPane from './panes/FavoritesOverviewPane.vue'
+import FollowingPane from './desktop/following/FollowingPane.vue'
 import TemporaryPane from './panes/TemporaryPane.vue'
 import GalleryPane from './panes/GalleryPane.vue'
 import LocalClassificationPane from './panes/LocalClassificationPane.vue'
@@ -248,6 +249,8 @@ const refreshing = ref(false)
 const searchPane = ref<InstanceType<typeof SearchPane>>()
 const favoritePane = ref<InstanceType<typeof FavoritePane>>()
 const overviewPane = ref<InstanceType<typeof FavoritesOverviewPane>>()
+const followingPane = ref<InstanceType<typeof FollowingPane>>()
+const followedWorksPane = ref<InstanceType<typeof FollowingPane>>()
 const rankingPane = ref<InstanceType<typeof RankingPane>>()
 const serialPane = ref<InstanceType<typeof WeeklySerialPane>>()
 const tempPane = ref<InstanceType<typeof TemporaryPane>>()
@@ -255,6 +258,12 @@ const galleryPane = ref<InstanceType<typeof GalleryPane>>()
 
 async function refreshWindow() {
   if (store.detailOpen || refreshing.value || !store.config || readerShowing.value || novelReaderShowing.value) return
+  if (store.currentTabName === 'following' || store.currentTabName === 'following-works') {
+    const pane = store.currentTabName === 'following' ? followingPane : followedWorksPane
+    refreshing.value = true
+    try { await pane.value?.refresh() } finally { refreshing.value = false }
+    return
+  }
   if (overviewPane.value?.isRemoving() || favoritePane.value?.isBusy()) {
     message.warning(t('refresh.busy'))
     return
@@ -425,6 +434,12 @@ onMounted(async () => {
       </ShellPage>
       <ShellPage name="favorites-overview" lazy>
         <FavoritesOverviewPane ref="overviewPane" :active="store.currentTabName === 'favorites-overview'" />
+      </ShellPage>
+      <ShellPage name="following" lazy>
+        <FollowingPane ref="followingPane" :active="store.currentTabName === 'following'" />
+      </ShellPage>
+      <ShellPage name="following-works" lazy>
+        <FollowingPane ref="followedWorksPane" feed :active="store.currentTabName === 'following-works'" />
       </ShellPage>
       <ShellPage name="classification" lazy>
         <LocalClassificationPane :key="classificationScope.key" />

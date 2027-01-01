@@ -7,6 +7,7 @@ import { useOverlayLayer } from '../useNavStack.ts'
 /// 移动端底部弹层外壳
 const props = defineProps<{
   showing: boolean
+  busy?: boolean
   title: string
 }>()
 
@@ -19,20 +20,20 @@ const visible = computed({
   get: () => props.showing,
   set: (value: boolean) => emit('update:showing', value),
 })
-useOverlayLayer(visible)
+useOverlayLayer(visible, () => !props.busy)
 
 function close() {
-  emit('update:showing', false)
+  if (!props.busy) emit('update:showing', false)
 }
 </script>
 
 <template>
   <teleport to="body">
-    <div v-if="showing" class="sheet-mask" @click.self="close">
+    <div v-if="showing" class="sheet-mask mobile-sheet-mask" @click.self="close">
       <div class="sheet" role="dialog" aria-modal="true" :aria-label="title">
         <div class="sheet-head">
           <span class="sheet-title">{{ title }}</span>
-          <button class="sheet-close" type="button" :aria-label="t('common.cancel')" @click="close">
+          <button class="sheet-close" type="button" :disabled="busy" :aria-label="t('common.cancel')" @click="close">
             <ph-x :size="18" />
           </button>
         </div>
@@ -62,7 +63,7 @@ function close() {
   overscroll-behavior: contain;
   padding: 14px 16px calc(18px + env(safe-area-inset-bottom));
   border-radius: 16px 16px 0 0;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 /* 内容超高时整层滚动，标题与关闭按钮钉在顶部 */
@@ -74,7 +75,7 @@ function close() {
   align-items: center;
   justify-content: space-between;
   padding: 14px 0 0;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .sheet-title {
@@ -90,7 +91,7 @@ function close() {
   height: 30px;
   border: none;
   border-radius: 50%;
-  background: #f3f3f3;
-  color: #666;
+  background: var(--m-panel, #f3f3f3);
+  color: var(--m-muted, #666);
 }
 </style>

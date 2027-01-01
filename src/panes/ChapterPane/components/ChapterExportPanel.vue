@@ -226,7 +226,7 @@ async function exportCbz() {
 }
 
 .chapter-export-pane-selection-container .selected {
-  @apply bg-[rgb(204,232,255)] !important;
+  background-color: var(--ui-tint, rgb(204,232,255)) !important;
 }
 
 .chapter-export-pane-selection-container .downloading {

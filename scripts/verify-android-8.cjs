@@ -12,17 +12,18 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
   const u=new URL(r.request().url())
   if(u.hostname==='comic.localhost')return r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="teal"/></svg>'})
   if(u.hostname!=='shelf.localhost')return r.abort()
-  const f=path.join(process.cwd(),'dist-android',u.pathname==='/'?'index.html':u.pathname)
+  const f=path.join(process.cwd(),process.env.QA_ANDROID_DIST || 'dist-android',u.pathname==='/'?'index.html':u.pathname)
   return fs.existsSync(f)?r.fulfill({path:f}):r.abort()
  })
- await p.addInitScript(()=>{
+ await p.addInitScript(aiMode=>{
   window.calls=[]
-  window.JMGallery={openSourceSearch(){window.browserOpened=true;return true}}
+  window.JMGallery={setSystemPalette(rgb,dark){window.systemPalette=[rgb,dark]},openSourceSearch(){window.browserOpened=true;return true}}
   const item=id=>({id,name:'旅行日记 '+id,author:'小林',tags:[],isFavorite:false,category:{title:'故事'},categorySub:{title:'旅行'}})
   window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
   window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:()=>1,unregisterCallback(){},invoke:async(cmd,a)=>{
    calls.push([cmd,a])
    switch(cmd){
+    case 'author_following':if(a.request.action!=='list')throw Error('Unexpected follow write');return {uid:a.uid,version:1,authors:[]}
     case 'mobile_library':{
      const {kind}=a.action
      const account=(username,customTags)=>({username,syncedAt:100,limited:false,folders:{1:'旅行'},customTags})
@@ -36,6 +37,18 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
      if(kind==='pick')return {token:'only-preview',accounts:2,books:3,added:3,overlap:0,removed:0,total:3,limited:0,hidden:1}
      if(kind==='cancel')return null
      if(kind==='confirm')window.library={revision:'first',archive}
+     if(kind==='setHidden'){
+       const {id,revision,hidden}=a.action, file=window.library
+       if(window.failVisibility) {
+         await new Promise(resolve=>window.finishVisibility=resolve)
+         throw '模拟写入失败'
+       }
+       if(!file.archive.comics[id]||revision!==file.revision)throw '档案已变化，请重新打开'
+       const ids=new Set(file.archive.hidden)
+       if(hidden)ids.add(id);else ids.delete(id)
+       file.archive.hidden=[...ids]
+       file.revision+='.'
+     }
      if(kind==='edit'){
        const {id,note,uid,tags}=a.action
        window.library.archive.notes[id]=note
@@ -44,7 +57,7 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
      }
      return structuredClone(window.library)
     }
-    case 'get_config':return {language:'zh-CN',autoLogin:false,username:'',password:'',blockedTags:[],manualBlockedTags:[],apiDomainMode:'Domain1',splitReader:false}
+    case 'get_config':return {language:window.fixtureLocale||'zh-CN',autoLogin:false,username:'',password:'',blockedTags:aiMode?['屏蔽']:[],manualBlockedTags:[],apiDomainMode:'Domain1',splitReader:false}
     case 'mobile_accounts':{
      const {kind,uid,username,password,desired,cross,id,current}=a.action
      window.rows??=[]
@@ -77,36 +90,174 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
     case 'get_sign_status':return {signed_today:true}
     case 'get_notifications':return {list:[],total:0}
     case 'get_favorites_tags':return {tags:[],comics:[]}
-    case 'get_ranking':return {total:20,content:Array.from({length:20},(_,i)=>item(i+1))}
-    case 'get_weekly_info':return {categories:[{id:'1',title:'本周'}],type:[{id:'2',title:'精选'}]}
-    case 'get_weekly':case 'get_serialization':return {total:2,list:[item(41),item(42)]}
-    case 'get_categories':return {categories:[],blocks:[]}
-    case 'search':return {SearchResult:{total:1,content:[item(77)]}}
-    case 'get_comic':return {...item(a.aid),author:['小林'],works:[],actors:[],related_list:[],chapterInfos:[{chapterId:11,chapterTitle:'第一话'}],description:'测试',is_favorite:a.aid===88&&!window.removed}
+    case 'get_ranking':
+     if(window.rankData){
+      if(window.rankFailure)throw 'offline'
+      if(window.rankEmpty)return {total:0,content:[]}
+      return {total:81,content:a.page===2?[rankData[0]]:rankData}
+     }
+     return {total:20,content:Array.from({length:20},(_,i)=>item(i+1))}
+    case 'get_weekly_info':return {categories:[{id:'8',time:'第八期',title:''},{id:'7',time:'',title:'第七期'}],
+     type:[{id:'11',title:'日漫'},{id:'0',title:' '},{id:'22',title:'其他'}]}
+    case 'get_weekly':
+     if(window.emptyWeekly)return {total:0,list:[]}
+     // fall through
+    case 'get_serialization':return {total:2,list:[{...item(41),tags:window.rankData?['韩漫']:[]},item(42)]}
+    case 'get_categories':return {categories:window.rankData?[{id:9,slug:'hanman',name:'韩漫',subCategories:[],totalAlbums:7}]:[],blocks:[]}
+    case 'search':
+     if(window.pauseSearch)await new Promise(resolve=>window.resumeSearch=resolve)
+     return {SearchResult:{total:window.detailTags?160:1,content:[{...item(77),tags:window.rankData?['韓漫']:[]}]}}
+    case 'get_comic':return {...item(a.aid),tags:window.detailTags||[],author:['小林'],works:[],actors:[],related_list:[],chapterInfos:[{chapterId:11,chapterTitle:'第一话'}],description:'测试',is_favorite:a.aid===88&&!window.removed}
     case 'open_reader_by_id':case 'open_comic_reader':return {title:'旅行日记',chapters:[{token:1,title:'第一话',chapterId:11,online:false,pageCount:3}]}
     case 'get_novel_list':return {total:1,list:[{id:101,name:'小说示例',author:'青川'}]}
-    case 'get_novel_detail':return {id:101,name:'小说示例',series:[{NCID:'901',title:'第一章'}]}
+    case 'search_novels':return {total:1,list:[{id:102,name:'标签结果',author:'青川'}]}
+    case 'get_novel_detail':return {id:101,name:'小说示例',tags:['科幻'],series:[{NCID:'901',title:'第一章'}]}
     case 'get_novel_chapter':return {content:'测试正文内容',title:'第一章'}
     default:return []
    }
   }}
- })
+ },process.argv.includes('--ai'))
  const resources=process.argv.includes('--resources')?require('./verify-android-resources.cjs'):null
  const recovery=process.argv.includes('--recovery')?require('./verify-android-recovery.cjs'):null
  if(recovery)await p.addInitScript(recovery.install)
- const ai=process.argv.includes('--ai')?require('./verify-android-ai.cjs'):null
+ const ai=process.argv.includes('--update')?require('./verify-android-update.cjs'):process.argv.includes('--ai')?require('./verify-android-ai.cjs'):null
  if(ai)await p.addInitScript(ai.install)
  if(resources)await p.addInitScript(resources.install)
+ const ranking=process.argv.includes('--ranking')?require('./verify-android-ranking.cjs'):null
+ if(ranking)await p.addInitScript(data=>{window.rankData=data},ranking.data)
  await p.goto('http://shelf.localhost/')
  const click=s=>p.getByRole('button',{name:s,exact:true}).first().click()
  const back=async()=>{await p.evaluate(()=>window.__jmBack());await p.waitForTimeout(260)}
  const wait=q=>p.locator(q).first().waitFor()
  const shot=async n=>p.screenshot({path:'src-tauri/target/'+n+'.png'})
  await wait('.feature')
+ if(process.argv.includes('--matrix')){
+  await click('我的')
+  await require('./verify-appearance-matrix.cjs')(p,true)
+  assert.deepEqual(errors,[])
+  return
+ }
+ if(process.argv.includes('--effects')){
+  const nav=p.locator('.bottom-nav')
+  const tab=async name=>{await nav.getByText(name,{exact:true}).click();await p.waitForTimeout(320)}
+  await tab('我的')
+  const style=()=>nav.evaluate(el=>getComputedStyle(el).backdropFilter)
+  const choose=async name=>p.locator('.appearance .effects').getByRole('button',{name,exact:true}).click()
+  await choose('经典')
+  assert.equal(await nav.evaluate(el=>getComputedStyle(el).position),'static')
+  await choose('现代悬浮')
+  assert.equal(await style(),'none')
+  assert.equal(await nav.evaluate(el=>getComputedStyle(el).position),'absolute')
+  await choose('玻璃效果')
+  assert.match(await style(),/blur/)
+  await p.locator('.motion input').uncheck()
+  assert.equal(await p.locator('.track').evaluate(el=>getComputedStyle(el).transitionDuration),'0s')
+  await p.locator('.motion input').check()
+  const root=p.locator('.slide:not([inert]) .screen-page')
+  await root.evaluate(el=>el.scrollTop=el.scrollHeight)
+  const bottom=async el=>el.evaluate(node=>node.getBoundingClientRect().bottom)
+  const top=()=>nav.evaluate(node=>node.getBoundingClientRect().top)
+  assert(await bottom(root.locator('.about'))<=await top())
+  await tab('AI 搜索')
+  await p.setViewportSize({width:360,height:500})
+  await root.locator('form input').focus()
+  assert(await bottom(root.locator('form'))<=await top())
+  await p.setViewportSize({width:391,height:868})
+  await tab('发现')
+  assert.equal(await root.locator('.comic-card').first().evaluate(el=>getComputedStyle(el).backdropFilter),'none')
+  if(process.env.QA_SHOTS) await p.screenshot({path:process.env.QA_SHOTS+'/mobile-effects.png'})
+  assert.deepEqual(errors,[])
+  console.log('PASS mobile effects, last row, short viewport AI input and motion toggle')
+  if(!process.argv.includes('--swipe')) return
+ }
+ if(process.argv.includes('--swipe')){
+  await require('./verify-android-swipe.cjs')({p,assert,back,wait,click})
+  assert.deepEqual(errors,[])
+  return
+ }
+ if(process.argv.includes('--defaults')){
+  await click('书架');await click('收藏总览')
+  const images=p.getByLabel('联网加载封面')
+  assert(await images.isChecked())
+  await images.uncheck()
+  await click('AI 搜索')
+  const cloud=p.locator('.ai .options').getByLabel('云端 AI')
+  const covers=p.getByLabel('联网补封面')
+  for(const [name,aiOn,local] of [['本地',false,true],['在线',true,false],['综合',true,true],['个性推荐',true,false],['本地',false,true]]){
+   await p.locator('.ai nav').getByText(name,{exact:true}).click()
+   for(let i=0;i<2;i++){
+    assert.equal(await cloud.isChecked(),aiOn)
+    assert.equal(await covers.count(),Number(local))
+    if(local){
+     assert(await covers.isChecked())
+     assert(!await p.locator('.ai .options').getByLabel('向量',{exact:true}).isChecked())
+     await covers.uncheck()
+    }
+    await cloud.setChecked(!aiOn)
+    if(!i)await click('新对话')
+   }
+  }
+  assert.deepEqual(await p.evaluate(()=>calls.filter(([k])=>k==='ai_request')),[])
+  assert.deepEqual(errors,[])
+  return
+ }
+ if(process.argv.includes('--advanced')){
+  await p.locator('button[aria-label="搜索"]').first().click()
+  await require('./verify-search-flow.cjs')(p,true,back)
+  assert.deepEqual(errors,[])
+  return
+ }
+ if(process.argv.includes('--following')){
+  await require('./verify-android-following.cjs')({p,assert,back,wait,click,shot})
+  assert.deepEqual(errors,[])
+  return
+ }
+ if(process.argv.includes('--author-transfer')){
+  const test=require('./verify-author-transfer.cjs')
+  await test.install(p)
+  await click('我的');await wait('.about')
+  await p.locator('.profile-box button').click()
+  await p.locator('.n-dialog input').first().fill('demo')
+  await p.locator('.n-dialog input[type=password]').fill('offline-only')
+  await p.locator('.n-dialog input[type=password]').press('Enter')
+  await p.getByText('模拟账号',{exact:true}).first().waitFor()
+  await test.run(p,'123')
+  assert.deepEqual(errors,[])
+  return
+ }
+ if(process.argv.includes('--visibility')){
+  await require('./verify-android-visibility.cjs')({p,assert,wait,click,back,shot})
+  assert.deepEqual(errors,[])
+  return
+ }
+ if(process.argv.includes('--palette')){
+  await wait('.discover-tabs')
+  await click('我的');await wait('.about')
+  await p.locator('.appearance .effects button').first().click()
+  for(const [name,hex,dark] of [['经典浅色',0xffffff,false],['经典深色',0x18191e,true],['午夜黑粉',0x120f16,true],['晨雾白青',0xf3fbfa,false]]){
+   await click(name)
+   const expected='rgb('+[hex>>16,(hex>>8)&255,hex&255].join(', ')+')'
+   assert.deepEqual(await p.evaluate(()=>window.systemPalette),[hex,dark])
+   for(const sel of ['.shell','.top-bar','.bottom-nav'])
+    assert.equal(await p.locator(sel).evaluate(el=>getComputedStyle(el).backgroundColor),expected)
+   const color=sel=>p.locator(sel).first().evaluate(el=>getComputedStyle(el).color)
+   assert.notEqual(await color('.recovery.danger'),await color('.bottom-nav .chosen'))
+   await p.locator('.profile-box button').click();await wait('.n-dialog')
+   await p.waitForTimeout(350)
+   assert.equal(await p.locator('.n-dialog input').count(),2)
+   if(hex===0x120f16||hex===0xf3fbfa)
+    assert.equal(await p.locator('.n-dialog').evaluate(el=>getComputedStyle(el).backgroundColor),dark?'rgb(33, 26, 38)':'rgb(255, 255, 255)')
+   await back()
+   await p.locator('.n-dialog').waitFor({state:'hidden'})
+  }
+  assert.deepEqual(errors,[])
+  console.log('PASS mobile palette, navigation, danger, login and system bar bridge')
+  return
+ }
  if(process.argv.includes('--login-theme')){
   await click('我的');await wait('.about')
   for(const dark of [true,false]){
-   await p.getByRole('switch').setChecked(dark)
+   await p.locator('.swatches').getByRole('button',{name:dark?'经典深色':'经典浅色'}).click()
    await p.locator('.profile-box button').click();await wait('.n-dialog')
    await p.waitForTimeout(400)
    const dialog=p.locator('.n-dialog')
@@ -130,6 +281,7 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
   console.log('PASS light and dark login hints, typing, clearing, masking and back')
   return
  }
+ if(ranking){await ranking.run({p,assert,wait,click});assert.deepEqual(errors,[]);return}
  if(recovery){await recovery.run({p,assert,wait,click,back});assert.deepEqual(errors,[]);return}
  if(ai){await ai.run({p,assert,wait,click,back,shot});assert.deepEqual(errors,[]);return}
  if(resources){await resources.run({p,assert,wait,click,back,shot});assert.deepEqual(errors,[]);return}
@@ -140,8 +292,8 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
  await click('连载');await wait('.comic-card')
  await p.locator('.comic-card').first().click();await wait('button.read')
  await p.locator('button.read').first().click();await wait('.reader img')
- await back();await back();await click('小说');await wait('.pushed .comic-card')
- await p.locator('.pushed .comic-card').first().click();await wait('button.read');await p.locator('button.read').first().click();await wait('.novel-paragraph')
+ await back();await back();await click('小说');await wait('.search-form')
+ await p.locator('.slide:not([inert]) .comic-card').first().click();await wait('button.read');await p.locator('button.read').first().click();await wait('.novel-paragraph')
  await back();await back();await back()
  await p.locator('button[aria-label="搜索"]').first().click()
  await click('以图搜源')

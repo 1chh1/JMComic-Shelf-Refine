@@ -4,22 +4,44 @@
 
 # JMComic Shelf Refine
 
-**Windows 7.4.2 · Android 8.4.2**
+**Windows 7.7.0 · Android 8.8.0**
 
-[Windows x64 下载](https://github.com/1chh1/JMComic-Shelf-Refine/releases/download/windows-7.4.2-android-8.4.2/JMComic-Shelf-Refine-v7.4.2-Windows-x64.exe) · [Android ARM64 下载](https://github.com/1chh1/JMComic-Shelf-Refine/releases/download/windows-7.4.2-android-8.4.2/JMComic-Shelf-Refine-v8.4.2-Android-arm64-login-fix.apk) · [发行说明与校验值](https://github.com/1chh1/JMComic-Shelf-Refine/releases/latest) · [上游项目](https://github.com/Slumber999/JMComic-Shelf)
+[下载 Windows x64](https://github.com/1chh1/JMComic-Shelf-Refine/releases/download/windows-7.7.0-android-8.8.0/JMComic-Shelf-Refine-v7.7.0.exe) · [下载 Android ARM64](https://github.com/1chh1/JMComic-Shelf-Refine/releases/download/windows-7.7.0-android-8.8.0/JMComic-Shelf-Refine-v8.8.0-Android-arm64.apk) · [发行说明与校验值](https://github.com/1chh1/JMComic-Shelf-Refine/releases/tag/windows-7.7.0-android-8.8.0)
 
 </div>
 
-Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非官方扩展分支。保留搜索、排行榜、每周必看、连载、收藏夹、漫画和小说阅读、下载与本地书库。桌面端适合整理多个账号的大型收藏库，手机端适合快速浏览、离线阅读和手动导入桌面资料。
+Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非官方扩展分支。桌面端适合整理多账号收藏、管理本地书库和批量下载。手机端适合快速浏览、离线阅读和手动导入桌面资料。两端都支持漫画与小说、排行榜、连载、作者关注、高级搜索和 AI 辅助检索。
+
+[本次更新](#本次更新) · [迁移收藏](#从电脑迁移收藏到手机) · [搜索与隐私](#搜索与隐私) · [项目架构](#项目架构) · [目录结构](#目录结构) · [从源码构建](#从源码构建)
 
 ## 选择安装包
 
-| 平台 | 安装和升级 | 本次更新 |
-|---|---|---|
-| Windows x64 | 下载 EXE 后直接启动。需要 WebView2 运行时。升级前退出旧版，保留原程序和数据备份。 | 收藏夹刷新改为只读，取消为刷新而对固定作品执行的两次收藏切换。 |
-| Android ARM64 | Android 7.0 及以上，下载 APK 安装。已有同签名版本请优先覆盖安装。 | 包含 8.4.2 登录框明暗主题修复、档案重建和安全恢复，移除 AI 输入栏的追问示例。 |
+| 平台 | 安装和升级 |
+|---|---|
+| Windows x64 | 退出旧版后运行 EXE，需要 WebView2 运行时。保留原程序并提前备份数据。早期公开版 v10.0.0 使用旧编号，当前 7.7.0 更新。 |
+| Android ARM64 | 适用于 Android 7.0 及以上。使用同签名 APK 覆盖升级，勿卸载或清除应用数据。可从「我的 → 关于软件」手动检查更新，在浏览器打开 GitHub 下载。 |
 
-本项目的 Windows 和 Android 独立编号。早期公开发行的 Windows **v10.0.0** 后来调整了编号规则，**7.4.2 是更新的桌面版**。Android 文件名中的 login-fix 表示已包含登录框修复，与原 8.4.2 的版本代码相同。若系统不允许同版本覆盖，请勿为此卸载或清除应用数据。
+## 本次更新
+
+### 普通搜索也能组合条件
+
+桌面在搜索页标签工具栏、手机在顶栏放大镜下的分类栏打开「高级搜索」。例如填入「旅行」，点「包含」选一个喜欢的标签，再点「本次屏蔽」排除不想看的题材。展开面板可检查实际查询语句。
+
+- 官方分组可按简繁名称查找，也可手动补词。浏览详情时，本机标签库会积累作品正式标签。这里的标签库与给自己收藏打的自定义标签分开。
+- 长期屏蔽最多 10 个，本机账号共享，可仅本次忽略。站点查询限 40 字符，空格、加减号也占长度。直接输入作品编号不拼长期条件。站点可能部分匹配。
+- 「标签管理」支持 JSON 导入导出。可以只导入标签库并保留长期屏蔽名单。合并超限时选择保留项，覆盖前请先备份。
+
+### 关注作者与新作
+
+登录后在详情点「关注作者」，合著可分别选择。桌面侧栏或手机「书架 → 我的关注」可查看作者作品。「关注的作品」按 JM 编号从大到小展示，合著去重，旧作追加章节不一定排到前面。
+
+关注按账号保存在本机，刷新会向站点查询作品，不改变线上收藏。两端可互传「作者关注」JSON，导入前核对目标账号。合并保留原有关注，完整替换可能移除当前名单中的作者。
+
+### 阅读、外观与移动操作
+
+- 双端支持八套配色、经典、现代悬浮和玻璃三种风格。桌面打开「设置 → 界面 → 外观设置」，手机打开「我的 → 外观设置」。可单独关闭过渡动画。
+- Windows 阅读默认翻页，开启超分后按需预处理后续页面，处理未完成时优先显示原图。画廊继续保存原图。
+- Android 底栏切换主要模块，左右滑动切换模块内的二级标签。发现页整合小说，排行榜优先显示每周必看，可另行开启日、周、月榜的韩漫过滤。画廊大图可返回来源漫画，总览可隐藏及恢复作品。
 
 ## 两端功能对照
 
@@ -43,10 +65,14 @@ Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非�
 
 ## 搜索与隐私
 
-- 普通搜索无需配置模型。AI 云端服务按需启用，使用兼容 OpenAI 接口的 HTTPS 地址，聊天和 Embedding 分别配置密钥。云端请求可能收费。请先检查服务商和允许发送的字段，个人简介可能含敏感信息。
-- 手机云端解析可发送最近最多三次提问，向量查询按需发送检索词。在线模式会把搜索词提交给站点。最近十条提问在本机按账号保存，点击会用当前设置重新请求，可能再次计费。
-- 手机使用向量检索时，先导入收藏总览，再按桌面配置相同的服务地址、模型和维度，选择桌面共享数据目录中的 `semantic-v1/active.rvi`。仅使用与当前作品内容匹配的记录，索引最大 64 MiB。
-- 以图搜源由用户自行向第三方网站上传图片。请确认图片可以分享，再复制搜索结果标题回填。
+普通搜索不需要模型。AI 搜索可使用本地、在线、综合、个性推荐四种模式。在「模型与向量索引」选择服务商或填写可信的兼容接口，聊天和 Embedding 密钥分别配置。模型请求和连接测试可能计费。
+
+> Android 的在线、综合和个性推荐默认开启云端 AI，本地模式默认关闭。切换模式或新建对话会恢复对应默认值。手机总览默认联网加载封面，本地与综合搜索默认联网补图。需要离线使用时请先核对开关。
+
+- **检索与追问**　可指定作者、题材和排除条件。普通提问与最近十条记录重发相互独立。手机点「继续追问」后会带入最近三轮关联问题和上一轮展示的原标题。「换一批」可跳过近期推荐的作品。
+- **云端范围**　云端规划和重排可发送问题、选定的推荐偏好、候选公开资料及匹配分数。手机默认每路最多 30 本候选，单路最多两次聊天调用，综合最多四次。别名、自定义标签和私人简介需单独授权。避免在提问中输入敏感信息。站内搜索词会发送给站点。
+- **向量检索**　桌面建库前核对发送字段与费用。手机先导入收藏总览，匹配服务地址、模型和维度后，再导入桌面共享目录中的 `semantic-v1/active.rvi`（最大 64 MiB）。仅匹配当前内容的记录可用。向量查询会向配置的服务发送检索词。
+- **以图搜源**　用户自行向第三方站点上传图片，复制标题回填后可清洗和编辑。请确认图片可以分享。
 
 ## Android 安全与恢复
 
@@ -95,7 +121,7 @@ Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非�
 ## 搜索和界面
 
 - 在搜索页用「＋ 包含」「－ 排除」组合条件，或手动读取当前账号的官方收藏标签。带加减条件的搜索走官方语法，普通多词搜索仍可开启多标签精确匹配。
-- 在「配置 → 界面」开启黑暗模式。收藏卡片可选自动、每行 8 本或 5 本，列表支持原尺寸、1.5 倍和 2 倍。
+- 在外观设置中选择深色配色。收藏卡片可选自动、每行 8 本或 5 本，列表支持原尺寸、1.5 倍和 2 倍。
 - 在「配置 → 空间」按下载、导出来源分页查看漫画占用，方便找出占用较大的条目。
 
 ## 数据与备份
@@ -111,6 +137,42 @@ Refine 是 [JMComic-Shelf](https://github.com/Slumber999/JMComic-Shelf) 的非�
 这些导出文件各自独立。收藏总览档案不包含画廊、临时收藏、登录配置或阅读进度。临时收藏只保存书目，离线阅读请先下载正文。
 
 > **隐私提醒**　收藏档案和画廊备份可能包含账号 UID、收藏记录及图片。请勿公开上传备份、应用数据目录、登录配置、Cookie 或未脱敏的日志。Windows 版将数据保存在当前用户的 AppData 中。启用「记住密码」会在本机配置中明文保存密码，请避免在共用电脑开启。Android 使用系统 Keystore 保护登录会话和模型密钥。
+
+## 项目架构
+
+项目用 Vue 3 和 TypeScript 构建界面，Tauri 连接前端和 Rust。Vite 根据构建模式将 `@shell` 指向桌面或移动外壳。两端共用部分检索和数据模型，分别处理窗口、手势、文件选择与凭据存储。
+
+| 层次 | 入口与职责 |
+|---|---|
+| 界面 | `src/main.ts` → `src/App.vue` → `src/desktop/App.vue` 或 `src/mobile/App.vue`。桌面用面板和抽屉，Android 用导航栈和底部弹层。 |
+| 共享逻辑 | `src/search/advanced.ts` 生成搜索条件，`src/shared/` 维护外观、作者关注与作品列表，`src/ai/` 负责检索与模型请求编排。 |
+| 原生业务 | `src-tauri/src/lib.rs` 注册和分发 IPC 命令。Rust 处理站点请求、档案读写、下载、导出和模型服务。Android 通过 Kotlin 桥使用系统能力。 |
+
+以高级搜索为例，两端复用 `AdvancedSearch.vue` 和标签库，分别由桌面 `SearchPane.vue`、手机 `SearchScreen.vue` 提交查询。标签库文件走独立的传输接口。收藏总览、作者关注、搜索标签库和向量索引各有自己的交换格式，迁移时分别导出和导入。
+
+## 目录结构
+
+```text
+src/
+  desktop/  panes/  dialogs/   桌面外壳、业务面板、对话框
+  mobile/                     移动外壳、screens 页面、components 组件
+  shared/  components/        跨端逻辑、外观、作者关注与通用组件
+  search/  ai/  reader/       高级搜索与搜图、AI 检索、阅读器
+  locales/                    简繁中文案
+src-tauri/
+  src/
+    commands/  jm_client/     IPC 命令和站点网络客户端
+    favorites_overview/       收藏快照、来源、合并与本地备注
+    author_following/         关注名单、作品与文件传输
+    local_shelf/  downloader/ 本地书库、画廊、下载队列
+    export/  ai/              导出、模型凭据与向量索引
+  gen/android/                Android Gradle 工程、Kotlin 桥和资源
+  tauri.conf.json             基础配置和 Windows 版本
+  tauri.android.conf.json     Android 构建覆盖项与独立版本
+scripts/                      构建、超分资源准备与离线回归脚本
+licenses/                     第三方组件许可
+vite.config.ts                平台入口及前端输出目录
+```
 
 ## 从源码构建
 

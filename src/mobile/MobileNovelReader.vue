@@ -603,8 +603,8 @@ onBeforeUnmount(() => {
   max-height: 72%;
   padding-bottom: env(safe-area-inset-bottom);
   border-radius: 16px 16px 0 0;
-  background: #fff;
-  color: #222;
+  background: var(--m-page, #fff);
+  color: var(--m-ink, #222);
 }
 
 .sheet-head {
@@ -613,7 +613,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--m-line, #f0f0f0);
   font-size: 15px;
   font-weight: 600;
 }
@@ -626,8 +626,8 @@ onBeforeUnmount(() => {
   height: 44px;
   border: none;
   border-radius: 50%;
-  background: #f4f4f4;
-  color: #333;
+  background: var(--m-panel, #f4f4f4);
+  color: var(--m-ink, #333);
 }
 
 .sheet-list {
@@ -645,21 +645,21 @@ onBeforeUnmount(() => {
   min-height: 48px;
   padding: 6px 14px;
   border: none;
-  border-bottom: 1px solid #f6f6f6;
+  border-bottom: 1px solid var(--m-line, #f6f6f6);
   background: none;
   color: inherit;
   text-align: left;
 }
 
 .sheet-item.current {
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--m-tint, #fff2e6);
+  color: var(--m-accent, #d96200);
 }
 
 .sheet-index {
   flex: 0 0 auto;
   width: 40px;
-  color: #aaa;
+  color: var(--m-muted, #aaa);
   font-size: 11px;
   text-align: right;
 }

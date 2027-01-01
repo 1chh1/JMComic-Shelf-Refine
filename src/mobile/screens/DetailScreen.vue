@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { discover } from '../../search/tagLibrary'
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   PhBookOpen,
@@ -12,6 +13,7 @@ import { commands } from '../../bindings.ts'
 import type { Comic, DownloadFormat } from '../../bindings.ts'
 import { showError } from '../../errors.ts'
 import { splitAuthorNames } from '../../authorNames.ts'
+import MobileFollow from '../components/MobileFollow.vue'
 import { useI18n } from '../../i18n.ts'
 import { useStore } from '../../store.ts'
 import { getProgress, getReadChapters, progressLabel } from '../../reader/progress.ts'
@@ -31,7 +33,7 @@ import { LIST_PAGE_SIZE, pageCountOf, slicePage } from '../paging.ts'
 import type { DetailTarget } from '../useNavStack.ts'
 import { useScreenScroll } from '../useScrollHost.ts'
 
-import { shelf } from '../../desktop/localShelf.ts'
+import { shelf } from '../../shared/localShelf.ts'
 import { resources, libraryRevision } from '../resources.ts'
 const temporaryBusy=ref(false)
 async function addTemporary(){
@@ -124,6 +126,7 @@ const comicIdLabel = computed(() => (comicId.value === 0 ? '' : `JM${comicId.val
 const TAG_PREVIEW_COUNT = 10
 const tagsExpanded = ref(false)
 const tags = computed(() => comic.value?.tags ?? [])
+watch(tags, discover, { immediate: true })
 const visibleTags = computed(() => (tagsExpanded.value ? tags.value : tags.value.slice(0, TAG_PREVIEW_COUNT)))
 const hiddenTagCount = computed(() => Math.max(0, tags.value.length - TAG_PREVIEW_COUNT))
 /// 作者名拆成单个作者（和桌面 AuthorLinks 同一套拆法），点哪个就用哪个搜漫画
@@ -450,6 +453,7 @@ async function changePage(next: number) {
               <span v-if="index < authorNames.length - 1"> / </span>
             </template>
           </p>
+          <MobileFollow v-if="authorNames.length" :key="comicId" :author="authorNames"/>
           <button
             v-if="comicIdLabel !== ''"
             class="comic-id"
@@ -591,8 +595,8 @@ async function changePage(next: number) {
 </template>
 
 <style scoped>
-.download-summary{margin:0;font-size:12px;color:#776a76}
-.quick-save{align-self:flex-start;color:#b63956;border:0;background:#fce7ec;border-radius:14px;font-size:13px;padding:9px 14px}
+.download-summary{margin:0;font-size:12px;color:var(--m-muted, #776a76)}
+.quick-save{align-self:flex-start;color:var(--m-accent, #b63956);border:0;background:var(--m-tint, #fce7ec);border-radius:14px;font-size:13px;padding:9px 14px}
 .screen {
   display: flex;
   flex-direction: column;
@@ -605,7 +609,7 @@ async function changePage(next: number) {
   gap: 12px;
   padding: 14px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .cover {
@@ -617,8 +621,8 @@ async function changePage(next: number) {
   height: 120px;
   overflow: hidden;
   border-radius: 8px;
-  background: #f4f4f4;
-  color: #bbb;
+  background: var(--m-panel, #f4f4f4);
+  color: var(--m-muted, #bbb);
 }
 
 .cover img {
@@ -645,7 +649,7 @@ async function changePage(next: number) {
 
 .author {
   margin: 0;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -656,7 +660,7 @@ async function changePage(next: number) {
   padding: 0;
   border: none;
   background: none;
-  color: #d96200;
+  color: var(--m-accent, #d96200);
   font: inherit;
   line-height: inherit;
 }
@@ -671,13 +675,13 @@ async function changePage(next: number) {
   padding: 0;
   border: none;
   background: none;
-  color: #aaa;
+  color: var(--m-muted, #aaa);
   font-size: 11px;
   text-decoration: underline dotted;
 }
 
 .comic-id:active {
-  color: #ff7a00;
+  color: var(--m-accent, #ff7a00);
 }
 
 .read-row {
@@ -691,13 +695,13 @@ async function changePage(next: number) {
   padding: 7px 16px;
   border: none;
   border-radius: 999px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 13px;
 }
 
 .progress {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
 }
 
@@ -710,7 +714,7 @@ async function changePage(next: number) {
 }
 
 .tags-label {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
@@ -718,16 +722,16 @@ async function changePage(next: number) {
   padding: 3px 4px;
   border: none;
   background: none;
-  color: #d96200;
+  color: var(--m-accent, #d96200);
   font-size: 12px;
 }
 
 .tag {
   padding: 3px 10px;
-  border: 1px solid #ffe0c7;
+  border: 1px solid var(--m-line, #ffe0c7);
   border-radius: 999px;
-  background: #fff7f0;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff7f0));
+  color: var(--m-accent, #d96200);
   font-size: 12px;
 }
 
@@ -737,7 +741,7 @@ async function changePage(next: number) {
   gap: 2px;
   padding: 6px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 
@@ -752,12 +756,12 @@ async function changePage(next: number) {
   border: none;
   border-radius: 10px;
   background: none;
-  color: #444;
+  color: var(--m-ink, #444);
   font-size: 11px;
 }
 
 .action:active {
-  background: #f7f7f7;
+  background: var(--m-panel, #f7f7f7);
 }
 
 .action:disabled {
@@ -813,7 +817,7 @@ async function changePage(next: number) {
 .chapters {
   padding: 14px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .chapters-head {
@@ -829,14 +833,14 @@ async function changePage(next: number) {
 }
 
 .chapters-count {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
 .empty {
   margin: 0;
   padding: 16px 0;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 13px;
   text-align: center;
 }
@@ -853,20 +857,20 @@ async function changePage(next: number) {
   width: 100%;
   padding: 10px 2px;
   border: none;
-  border-bottom: 1px solid #f4f4f4;
+  border-bottom: 1px solid var(--m-line, #f4f4f4);
   background: none;
   color: inherit;
   text-align: left;
 }
 
 .chapter:active {
-  background: #fafafa;
+  background: var(--m-panel, #fafafa);
 }
 
 .chapter-index {
   flex: 0 0 auto;
   width: 30px;
-  color: #bbb;
+  color: var(--m-muted, #bbb);
   font-size: 11px;
   text-align: right;
 }
@@ -896,30 +900,30 @@ async function changePage(next: number) {
 
 .chapter-read {
   flex: 0 0 auto;
-  color: theme('colors.jm.orange');
+  color: var(--m-accent, theme('colors.jm.orange'));
 }
 
 .chapter.read .chapter-index {
-  color: theme('colors.jm.orange');
+  color: var(--m-accent, theme('colors.jm.orange'));
   opacity: 0.6;
 }
 
 .chapter.read .chapter-title {
-  color: theme('colors.jm.orange');
+  color: var(--m-accent, theme('colors.jm.orange'));
 }
 
 /* 当前在读：更深一档的橙 + 左侧色条，和普通已读区分开 */
 .chapter.current {
-  box-shadow: inset 2px 0 0 theme('colors.jm.orange');
+  box-shadow: inset 2px 0 0 var(--ui-primary, theme('colors.jm.orange'));
 }
 
 .chapter.current .chapter-title {
-  color: theme('colors.jm.deep');
+  color: var(--m-accent, theme('colors.jm.deep'));
   font-weight: 600;
 }
 
 .chapter.current .chapter-index {
-  color: theme('colors.jm.deep');
+  color: var(--m-accent, theme('colors.jm.deep'));
   opacity: 1;
 }
 </style>

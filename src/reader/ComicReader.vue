@@ -36,8 +36,8 @@ type ReadingMode = 'paged' | 'scroll'
 const readerComic = ref<ReaderComic>()
 const chapterIndex = ref<number>(0)
 const pageIndex = ref<number>(0)
-// 默认用上下滑动
-const readingMode = ref<ReadingMode>('scroll')
+// 每次打开默认左右翻页，仍可手动切换上下滑动
+const readingMode = ref<ReadingMode>('paged')
 const opening = ref<boolean>(false)
 const preparing = ref<boolean>(false)
 /// 阅读器的收藏按钮只用来取初始状态，后续状态由 FavoriteButton 自己维护
@@ -60,6 +60,7 @@ const dragging = ref(false)
 let drag: { id: number; x: number; y: number; left: number; top: number } | undefined
 // 预加载的图片对象要留着引用，否则浏览器会立刻回收解码结果
 let preloaded: HTMLImageElement[] = []
+const loadedNeighbors = ref(new Set<number>())
 let lastFlipAt = 0
 let scrollRaf = 0
 
@@ -89,7 +90,7 @@ const chapterLabel = (option: SelectOption) => {
   const read = isChapterRead(comicId.value, index)
   const status = chapter?.downloaded ? 'downloaded' : chapter?.exported ? 'exported' : 'online'
   return h('span', { class: 'flex items-center gap-2 min-w-0 w-full', title: String(option.label) }, [
-    h('span', { class: 'truncate flex-1', style: read ? { color: '#ff7a00' } : {} }, String(option.label)),
+    h('span', { class: 'truncate flex-1', style: read ? { color: 'var(--ui-hot, #ff7a00)' } : {} }, String(option.label)),
     h('span', { class: 'text-xs shrink-0 opacity-80' }, [
       ...(read ? [t('reader.read')] : []), t('reader.' + status),
     ].join(' · ')),
@@ -182,8 +183,8 @@ watch(
 async function open() {
   opening.value = true
   closed = false
-  // 每次打开都用上下滑动
-  readingMode.value = 'scroll'
+  // 每次打开都用左右翻页
+  readingMode.value = 'paged'
   zoom.value = 1
 
   let result =
@@ -249,6 +250,7 @@ async function close() {
 
   readerComic.value = undefined
   preloaded = []
+  loadedNeighbors.value.clear()
   chapterIndex.value = 0
   pageIndex.value = 0
   // 阅读窗口里换漫画会重建组件：新会话不能被旧实例的卸载清掉
@@ -456,6 +458,7 @@ function preloadAround() {
   }
 
   preloaded = []
+  loadedNeighbors.value.clear()
   for (const offset of [1, 2, -1]) {
     const index = pageIndex.value + offset
     if (index < 0 || index >= chapter.pageCount) {
@@ -463,6 +466,11 @@ function preloadAround() {
     }
     const image = new Image()
     image.decoding = 'async'
+    image.onload = () => {
+      if (preloaded.includes(image) && currentChapter.value?.token === chapter.token) {
+        loadedNeighbors.value.add(index)
+      }
+    }
     image.src = pageUrl(chapter.token, index)
     preloaded.push(image)
   }
@@ -567,7 +575,7 @@ function onScroll() {
   scrollRaf = requestAnimationFrame(() => {
     scrollRaf = 0
     const container = scrollContainer.value
-    if (container === undefined) {
+    if (container === undefined || readingMode.value !== 'scroll') {
       return
     }
 
@@ -666,14 +674,17 @@ const pageStates = ref<Record<number, 'loading' | 'ok' | 'failed'>>({})
 const upscalePage = computed(() => {
   const token = currentChapter.value?.token
   const index = pageIndex.value
-  if (showing.value && !loadingChapter.value && token !== undefined && pageStates.value[index] === 'ok') {
-    return { token, index }
+  if (showing.value && !loadingChapter.value && token !== undefined && index < pageCount.value) {
+    return { token, index, count: pageCount.value }
   }
 })
 const {
   available: upscaleAvailable, enabled: upscaleEnabled, working: upscaleWorking, fallback: upscaleFallback,
   toggle: toggleUpscale, urlFor: upscaledUrl, useOriginal: useOriginalPage,
-} = useReaderUpscale(upscalePage)
+} = useReaderUpscale(upscalePage, (index) =>
+  pageStates.value[index] === 'ok' ||
+  (readingMode.value === 'paged' && index !== pageIndex.value && loadedNeighbors.value.has(index)),
+)
 
 function setPageState(index: number, state: 'ok' | 'failed') {
   pageStates.value[index] = state
@@ -693,7 +704,10 @@ function onPageError(index: number) {
 }
 
 // 调整宽度后的重新测量由 useReaderWidthRuler 自己管，这里只管另外两种
-watch(readingMode, () => void nextTick(syncHandleLeft))
+watch(readingMode, (mode) => {
+  if (mode === 'paged' && !loadingChapter.value) preloadAround()
+  void nextTick(syncHandleLeft)
+})
 // 章节切换后图片才渲染出来，宽度这时才量得准
 watch(pageUrls, () => {
   pageStates.value = {}
@@ -717,7 +731,7 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="showing" class="fixed inset-0 z-50 bg-white flex flex-col select-none">
     <!-- 顶部工具栏（窗口被收到600宽，排成两行更稳） -->
-    <div class="relative z-20 flex flex-col gap-1 px-2 py-1.5 bg-black/85 text-white text-sm shrink-0">
+    <div class="shelf-reader-toolbar relative z-20 flex flex-col gap-1 px-2 py-1.5 bg-black/85 text-white text-sm shrink-0">
 
       <div class="flex items-center gap-2">
         <n-button quaternary size="small" @click="showing = false">

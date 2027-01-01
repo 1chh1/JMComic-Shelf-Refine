@@ -7,7 +7,7 @@ import { PhBookOpen, PhChatCircleDots, PhFolderOpen } from '@phosphor-icons/vue'
 import IconButton from '../../components/IconButton.vue'
 import AuthorLinks from '../../components/AuthorLinks.vue'
 import TagLinks from '../../components/TagLinks.vue'
-import FavoriteAuthorButton from '../../components/FavoriteAuthorButton.vue'
+import FollowButton from '../../desktop/following/FollowButton.vue'
 import NovelDetail from './components/NovelDetail.vue'
 import CommentDrawer from '../../reader/CommentDrawer.vue'
 import type { CommentTarget } from '../../comments/useComments.ts'
@@ -144,10 +144,9 @@ async function showComicDownloadDirInFileManager() {
         <div class="detail-meta">
           <span class="font-bold text-lg line-clamp-2">{{ personal?.alias || store.pickedComic.name }}</span>
           <small v-if="personal?.alias" class="text-gray-500">{{ store.pickedComic.name }}</small>
-          <!-- 作者行：收藏作者是纯本地功能，文字按钮跟在作者名后面，不撑高这一行 -->
           <div class="flex flex-wrap items-center gap-2">
             <author-links class="text-red" :author="store.pickedComic.author" />
-            <favorite-author-button :author="store.pickedComic.author" />
+            <FollowButton :author="store.pickedComic.author" :key="store.pickedComic.id" />
             <!-- 禁漫号：靠右显示，便于复制到浏览器或反馈时引用 -->
             <span
               class="ml-auto cursor-pointer text-xs text-gray-500 transition-colors hover:text-blue-5"
@@ -271,9 +270,9 @@ async function showComicDownloadDirInFileManager() {
 .detail-actions, .detail-tabs { flex: none; margin: 0 9px; display: flex; align-items: center; gap: 20px; border-bottom: 1px solid var(--shell-line); }
 .detail-actions { justify-content: space-between; padding: 12px 0; }
 .detail-owners { font-size: 13px; color: var(--shell-dim); }
-.detail-owners.orange { color: var(--shell-hot); }
-.detail-owners.blue { color: #3886d9; }
-.detail-owners.purple { color: #a271ea; }
+.detail-owners.orange { color: var(--ui-owner, var(--shell-hot)); }
+.detail-owners.blue { color: var(--ui-other, #3886d9); }
+.detail-owners.purple { color: var(--ui-multi, #a271ea); }
 .detail-tabs button { cursor: pointer; padding: 12px 0; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--shell-dim); font: inherit; }
 .detail-tabs button[aria-pressed=true] { border-color: var(--shell-accent); color: var(--shell-hot); font-weight: 600; }
 .detail-info { padding: 18px 9px; overflow: auto; min-height: 0; }

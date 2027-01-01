@@ -1,6 +1,6 @@
 import { DownloadEvent } from './bindings.ts'
 
-export type CurrentTabName = 'ai' | 'search' | 'favorite' | 'favorites-overview' | 'classification' | 'weekly' | 'serial' | 'comments' | 'novel' | 'downloaded' | 'history' | 'temporary' | 'gallery'
+export type CurrentTabName = 'ai' | 'search' | 'favorite' | 'favorites-overview' | 'following' | 'following-works' | 'classification' | 'weekly' | 'serial' | 'comments' | 'novel' | 'downloaded' | 'history' | 'temporary' | 'gallery'
 export type ProgressesPaneTabName = 'uncompleted' | 'completed'
 export type ComicLayout = 'list' | 'grid'
 export type FavoriteGridColumns = 'auto' | 8 | 5

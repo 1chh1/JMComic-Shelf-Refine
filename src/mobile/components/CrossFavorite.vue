@@ -75,14 +75,14 @@ async function submit(){
 </MobileSheet>
 </template>
 <style scoped>
-.cross-entry,.cross-body button{border:none;border-radius:12px;padding:12px;background:#ed762d12;color:#b04b12;font-size:14px}
+.cross-entry,.cross-body button{border:none;border-radius:12px;padding:12px;background:var(--ui-tint, #ed762d12);color:var(--m-accent, #b04b12);font-size:14px}
 .cross-entry{display:flex;width:100%;align-items:center;justify-content:center;gap:7px;margin:10px 0}
-.cross-body{color:#37312e;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.cross-body{color:var(--m-ink, #37312e);font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 .cross-row{display:flex;align-items:center;gap:6px;margin:8px 0}
 .cross-row button:first-child{flex:1;min-width:0;text-align:left;color:inherit}
-.cross-body small{display:block;color:#766e69}
-.cross-row .chosen{box-shadow:inset 0 0 0 2px #db6b25}
-.cross-body .confirm{width:100%;background:#c55417;color:white;font-weight:bold}
-.cross-body .warn{color:#b43a19;font-weight:bold}
+.cross-body small{display:block;color:var(--m-muted, #766e69)}
+.cross-row .chosen{box-shadow:inset 0 0 0 2px var(--ui-accent, #db6b25)}
+.cross-body .confirm{width:100%;background:var(--ui-primary, #c55417);color:var(--ui-on-primary, white);font-weight:bold}
+.cross-body .warn{color:var(--ui-warning, #b43a19);font-weight:bold}
 .cross-body button:disabled{opacity:.55}
 </style>

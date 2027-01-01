@@ -71,9 +71,9 @@ useOverlayLayer(methodsOpen)
   flex-direction: column;
   max-height: 42vh;
   overflow: hidden;
-  border: 1px solid #eee;
+  border: 1px solid var(--m-line, #eee);
   border-radius: 12px;
-  background: #fff;
+  background: var(--m-page, #fff);
   box-shadow: 0 6px 18px rgb(0 0 0 / 8%);
 }
 
@@ -82,16 +82,16 @@ useOverlayLayer(methodsOpen)
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border-bottom: 1px solid #f2f2f2;
+  border-bottom: 1px solid var(--m-line, #f2f2f2);
 }
 
 .icon {
   flex: 0 0 auto;
-  color: #bbb;
+  color: var(--m-muted, #bbb);
 }
 
 .title {
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 
@@ -100,7 +100,7 @@ useOverlayLayer(methodsOpen)
   padding: 2px 4px;
   border: none;
   background: none;
-  color: #d96200;
+  color: var(--m-accent, #d96200);
   font-size: 12px;
 }
 
@@ -111,7 +111,7 @@ useOverlayLayer(methodsOpen)
 .row {
   display: flex;
   align-items: center;
-  border-bottom: 1px solid #f7f7f7;
+  border-bottom: 1px solid var(--m-line, #f7f7f7);
 }
 
 .row:last-child {
@@ -125,7 +125,7 @@ useOverlayLayer(methodsOpen)
   padding: 10px 12px;
   border: none;
   background: none;
-  color: #333;
+  color: var(--m-ink, #333);
   font-size: 13px;
   text-align: left;
   text-overflow: ellipsis;
@@ -133,7 +133,7 @@ useOverlayLayer(methodsOpen)
 }
 
 .text:active {
-  background: #fafafa;
+  background: var(--m-panel, #fafafa);
 }
 
 .remove {
@@ -141,7 +141,7 @@ useOverlayLayer(methodsOpen)
   padding: 0 12px;
   border: none;
   background: none;
-  color: #bbb;
+  color: var(--m-muted, #bbb);
   font-size: 16px;
   line-height: 1;
 }
@@ -170,12 +170,12 @@ useOverlayLayer(methodsOpen)
   max-width: 340px;
   padding: 18px 18px 16px;
   border-radius: 16px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .method-title {
   margin: 0 0 14px;
-  color: #222;
+  color: var(--m-ink, #222);
   font-size: 15px;
   font-weight: 600;
   text-align: center;
@@ -186,14 +186,14 @@ useOverlayLayer(methodsOpen)
 }
 
 .method-name {
-  color: #333;
+  color: var(--m-ink, #333);
   font-size: 13px;
   font-weight: 600;
 }
 
 .method-example {
   margin-top: 4px;
-  color: #d96200;
+  color: var(--m-accent, #d96200);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.2px;
@@ -201,7 +201,7 @@ useOverlayLayer(methodsOpen)
 
 .method-desc {
   margin-top: 3px;
-  color: #777;
+  color: var(--m-muted, #777);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -212,8 +212,8 @@ useOverlayLayer(methodsOpen)
   margin-top: 4px;
   border: none;
   border-radius: 999px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 13px;
 }
 </style>

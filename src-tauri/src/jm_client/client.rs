@@ -70,7 +70,7 @@ fn comment_target(aid: Option<i64>, chapter_id: Option<i64>) -> CommentTarget {
 }
 
 /// 拼一次 API 请求（顺序发送与冷启动抢跑共用同一套 token / UA）
-fn build_api_request(
+pub(super) fn build_api_request(
     client: &ClientWithMiddleware,
     api_domain: &str,
     method: &reqwest::Method,

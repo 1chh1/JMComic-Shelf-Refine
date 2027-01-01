@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SourceSearch from '../components/SourceSearch.vue'
+import { filterRanking, hideHanman } from '../rankingFilter'
 import { useSearchBlock } from '../../searchBlock.ts'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { PhMagnifyingGlass, PhTag } from '@phosphor-icons/vue'
@@ -27,6 +28,9 @@ import ListStatus from '../components/ListStatus.vue'
 import MobilePager from '../components/MobilePager.vue'
 import PullRefreshBar from '../components/PullRefreshBar.vue'
 import SearchFilters from '../components/search/SearchFilters.vue'
+import AdvancedSearch from '../../search/AdvancedSearch.vue'
+import { planSearch } from '../../search/advanced'
+import { library } from '../../search/tagLibrary'
 import MobileSheet from '../components/MobileSheet.vue'
 import SearchHistory from '../components/search/SearchHistory.vue'
 import { clearListCache, readListCache, writeListCache } from '../listCache.ts'
@@ -294,6 +298,24 @@ const mode = ref<ListMode>('idle')
 const weeklyType = ref<string>('all')
 const weeklyDate = ref(todayWeekday())
 const activeQuery = ref('')
+const advancedOpen = ref(false)
+const ignored = ref(false)
+// Closing history on focusout moves the category row between press and release.
+function openAdvanced() {
+  historyOpen.value = false
+  keywordInput.value?.blur()
+  advancedOpen.value = true
+}
+function runAdvanced(raw:string, skip:boolean) {
+  advancedOpen.value=false
+  keyword.value=raw
+  submitSearch(skip)
+}
+function allowed(raw:string,skip=false) {
+  const plan = planSearch(raw,library.value.blocked,skip)
+  if (plan.error) message.warning(plan.error)
+  return !plan.error
+}
 const activeCategory = ref<CategoryNode>()
 const activeTag = ref<string>()
 const results = ref<ComicInSearch[]>([])
@@ -390,6 +412,11 @@ const {
 
 const listLength = computed(() => (isNovelMode.value ? novels.value.length : results.value.length))
 
+const displayedComics = computed(() => mode.value === 'ranking'
+  ? filterRanking(visibleResults.value, rankingOrder.value, hideHanman.value, rankingCategory.value)
+  : visibleResults.value)
+const hiddenCount = computed(() => visibleResults.value.length - displayedComics.value.length)
+
 const rankingOrders = computed(() => [
   { value: 'mv', label: t('ranking.total') },
   { value: 'mv_m', label: t('ranking.month') },
@@ -484,6 +511,11 @@ async function load(nextPage: number) {
     return
   }
 
+  const plan = planSearch(activeQuery.value,library.value.blocked,ignored.value)
+  if (mode.value==='search' && plan.error) {
+    message.warning(plan.error)
+    return
+  }
   // 临时测量：列表接口耗时 / 卡片进 DOM 耗时（页面时钟，和封面 Resource Timing 同一基准）
   loading.value = true
   failed.value = false
@@ -550,7 +582,7 @@ async function load(nextPage: number) {
     } else if (mode.value === 'search') {
       const result = await retryResult(() =>
         commands.search(
-          activeQuery.value,
+          plan.query,
           nextPage,
           sortSelected.value,
           yearSelected.value === 0 ? null : yearSelected.value,
@@ -621,6 +653,8 @@ function memoryContext(): string {
   return JSON.stringify({
     mode: mode.value,
     query: activeQuery.value,
+    ignored: mode.value==='search' && ignored.value || undefined,
+    exclusions: mode.value==='search' && !ignored.value && library.value.blocked.length ? library.value.blocked : undefined,
     categoryId: activeCategory.value?.id ?? null,
     tag: activeTag.value ?? null,
     sort: sortSelected.value,
@@ -663,6 +697,7 @@ function enterMode(next: ListMode) {
   tagManualOpen.value = undefined
   activeCategory.value = undefined
   activeTag.value = undefined
+  ignored.value = false
   activeQuery.value = ''
   keyword.value = ''
   selectedTags.value = []
@@ -706,14 +741,20 @@ function showLatest() {
   scrollToTop()
 }
 
-function submitSearch() {
+function submitSearch(skip=false) {
   const query = keyword.value.trim()
   // 空框点搜索 = 回空闲态，和清空搜索框同一个结果
   if (query === '') {
     resetToInitial()
     return
   }
+  if (!allowed(query,skip)) {
+    historyOpen.value = false
+    keywordInput.value?.blur()
+    return
+  }
   enterMode('search')
+  ignored.value=skip
   pushHistory(query)
   activeQuery.value = query
   keyword.value = query
@@ -763,6 +804,7 @@ function selectRankingOrder(value: string) {
 }
 
 function selectTag(tag: string) {
+  if (!allowed(tag)) { keyword.value=tag; return }
   enterMode('search')
   activeTag.value = tag
   activeQuery.value = tag
@@ -997,6 +1039,7 @@ function useHistory(value: string) {
 /// 返回键 / 空搜索：清空关键词与筛选，回到极简空闲态（不预取列表）
 function resetToInitial() {
   keyword.value = ''
+  ignored.value = false
   activeQuery.value = ''
   activeCategory.value = undefined
   activeTag.value = undefined
@@ -1076,6 +1119,7 @@ const savedState = (() => {
     return JSON.parse(saved.context) as {
       mode?: ListMode
       query?: string
+      ignored?: boolean
       categoryId?: number | null
       tag?: string | null
       sort?: SearchSort
@@ -1111,6 +1155,7 @@ function applySavedState(state: NonNullable<typeof savedState>): boolean {
 
   if (state.mode === 'search' && typeof state.query === 'string' && state.query !== '') {
     mode.value = 'search'
+    ignored.value = state.ignored === true
     activeQuery.value = state.query
     keyword.value = state.query
     activeTag.value = state.tag ?? undefined
@@ -1129,6 +1174,7 @@ function applySavedState(state: NonNullable<typeof savedState>): boolean {
     mode.value = 'category'
     activeCategory.value = category
     activeTag.value = undefined
+    ignored.value = false
     activeQuery.value = ''
     keyword.value = ''
     return true
@@ -1150,6 +1196,7 @@ function applySavedState(state: NonNullable<typeof savedState>): boolean {
 
 function applySearchSeed(pending: string) {
   handledPendingSearch = true
+  if (!allowed(pending)) { keyword.value=pending; return }
   clearListMemory(MEMORY_KEY)
   enterMode('search')
   activeQuery.value = pending
@@ -1260,7 +1307,7 @@ onBeforeUnmount(() => {
     <!-- 搜索框固定顶部，下面的标签区/结果区依次排下去 -->
     <div class="head pinned">
       <div ref="searchBox" class="search-box" @focusin="openHistory" @focusout="onSearchFocusOut">
-        <form class="search-form" @submit.prevent="submitSearch">
+        <form class="search-form" @submit.prevent="submitSearch()">
           <div class="search-input-wrap">
             <input
               ref="keywordInput"
@@ -1297,7 +1344,14 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 常驻的一级分类按钮：小说与排行榜和分类同级，四者互斥 -->
+      <mobile-sheet v-model:showing="advancedOpen" :title="t('advanced.title')">
+        <AdvancedSearch v-if="advancedOpen" :initial="keyword" :ignored="ignored && keyword===activeQuery" @run="runAdvanced"/>
+      </mobile-sheet>
       <div class="category-bar">
+        <button type="button" class="category-chip" :class="{active: library.blocked.length>0}"
+          @mousedown.prevent @click="openAdvanced">
+          {{ t('advanced.title') }}{{ ignored && keyword===activeQuery ? t('advanced.skip') : library.blocked.length ? t('advanced.hidden')+library.blocked.length : '' }}
+        </button>
         <button
           class="category-chip all"
           :class="{ active: mode === 'latest' }"
@@ -1516,6 +1570,8 @@ onBeforeUnmount(() => {
         @retry="load(page)" />
 
       <template v-else>
+        <p v-if="hiddenCount" class="list-count" role="status">{{ t('ranking.hiddenHanman', { count: hiddenCount }) }}</p>
+        <p v-if="hiddenCount && !displayedComics.length">{{ t('ranking.filteredPage') }}</p>
         <!-- 小说用同一张 3 列卡片，只是数据和详情目标换一套 -->
         <comic-grid v-if="isNovelMode">
           <comic-grid-card
@@ -1531,7 +1587,7 @@ onBeforeUnmount(() => {
           ref="comicsGrid"
           :style="cardHeightPx > 0 ? { '--card-h': `${cardHeightPx}px` } : undefined">
           <comic-grid-card
-            v-for="(comic, index) in visibleResults"
+            v-for="(comic, index) in displayedComics"
             :key="comic.id"
             :image="coverThumbUrl(comic.id)"
             :title="comic.name"
@@ -1605,7 +1661,7 @@ onBeforeUnmount(() => {
 
 .block-hint {
   margin: 0;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
@@ -1618,7 +1674,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   padding: 8px 12px;
-  border: 1px solid #e6e6e6;
+  border: 1px solid var(--m-line, #e6e6e6);
   border-radius: 10px;
   font-size: 13px;
 }
@@ -1627,8 +1683,8 @@ onBeforeUnmount(() => {
   padding: 0 14px;
   border: none;
   border-radius: 10px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1641,7 +1697,7 @@ onBeforeUnmount(() => {
 
 .block-group-title {
   margin: 0;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
@@ -1650,13 +1706,13 @@ onBeforeUnmount(() => {
   padding: 0;
   border: none;
   background: none;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
   text-decoration: underline;
 }
 
 .block-empty {
-  color: #bbb;
+  color: var(--m-muted, #bbb);
   font-size: 12px;
 }
 
@@ -1668,17 +1724,17 @@ onBeforeUnmount(() => {
 
 .block-tag {
   padding: 6px 12px;
-  border: 1px solid #e6e6e6;
+  border: 1px solid var(--m-line, #e6e6e6);
   border-radius: 999px;
-  background: #fff;
-  color: #555;
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #555);
   font-size: 12px;
 }
 
 .block-tag.active {
-  border-color: #ff7a00;
-  background: #fff2e6;
-  color: #d96200;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
   font-weight: 600;
 }
 .screen {
@@ -1700,8 +1756,8 @@ onBeforeUnmount(() => {
   z-index: 5;
   margin: 0 -8px;
   padding: 6px 8px;
-  background: #f5f5f6;
-  box-shadow: 0 1px 0 #ececec;
+  background: var(--m-panel, #f5f5f6);
+  box-shadow: 0 1px 0 var(--m-line, #ececec);
 }
 
 .search-box {
@@ -1727,16 +1783,16 @@ onBeforeUnmount(() => {
   min-width: 0;
   height: 40px;
   padding: 0 12px;
-  border: 1px solid #e6e6e6;
+  border: 1px solid var(--m-line, #e6e6e6);
   border-radius: 10px;
-  background: #fff;
+  background: var(--m-page, #fff);
   color: inherit;
   font-size: 14px;
   outline: none;
 }
 
 .search-input:focus {
-  border-color: #ffb152;
+  border-color: var(--ui-accent, #ffb152);
 }
 
 .search-input-wrap .search-input {
@@ -1757,7 +1813,7 @@ onBeforeUnmount(() => {
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: #666;
+  color: var(--m-muted, #666);
   font-size: 16px;
   line-height: 1;
   transform: translateY(-50%);
@@ -1771,8 +1827,8 @@ onBeforeUnmount(() => {
   padding: 0 14px;
   border: none;
   border-radius: 10px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 14px;
 }
 
@@ -1795,17 +1851,17 @@ onBeforeUnmount(() => {
 .category-chip {
   flex: 0 0 auto;
   padding: 6px 14px;
-  border: 1px solid #ffd6b0;
+  border: 1px solid var(--m-line, #ffd6b0);
   border-radius: 999px;
-  background: #fff;
-  color: #d96200;
+  background: var(--m-page, #fff);
+  color: var(--m-accent, #d96200);
   font-size: 13px;
 }
 
 .category-chip.active {
-  border-color: #ff7a00;
-  background: #ff7a00;
-  color: #fff;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-weight: 600;
 }
 
@@ -1816,21 +1872,21 @@ onBeforeUnmount(() => {
 }
 
 .category-bar.sub .category-chip {
-  border-color: #e6e6e6;
-  color: #666;
+  border-color: var(--m-line, #e6e6e6);
+  color: var(--m-muted, #666);
 }
 
 .category-bar.sub .category-chip.active {
-  border-color: #ff7a00;
-  background: #fff2e6;
-  color: #d96200;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
 }
 
 
 
 .tag-drawer {
   border-radius: 12px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .drawer-toggle {
@@ -1842,18 +1898,18 @@ onBeforeUnmount(() => {
   border: none;
   border-radius: 12px;
   background: none;
-  color: #555;
+  color: var(--m-muted, #555);
   font-size: 13px;
   text-align: left;
 }
 
 .drawer-toggle:active {
-  background: #fafafa;
+  background: var(--m-panel, #fafafa);
 }
 
 .drawer-action {
   margin-left: auto;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
@@ -1871,7 +1927,7 @@ onBeforeUnmount(() => {
 }
 
 .tag-group-title {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
 }
 
@@ -1883,18 +1939,18 @@ onBeforeUnmount(() => {
 
 .tag {
   padding: 4px 10px;
-  border: 1px solid #eee;
+  border: 1px solid var(--m-line, #eee);
   border-radius: 999px;
-  background: #fafafa;
-  color: #555;
+  background: var(--m-panel, #fafafa);
+  color: var(--m-muted, #555);
   font-size: 12px;
 }
 
 /* 单选态 = 当前搜索条件 */
 .tag.current {
-  border-color: #ff7a00;
-  background: #ff7a00;
-  color: #fff;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-weight: 600;
 }
 
@@ -1909,13 +1965,13 @@ onBeforeUnmount(() => {
   padding: 5px 11px;
   border: none;
   background: none;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
 .tag-empty {
   margin: 0;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
@@ -1932,7 +1988,7 @@ onBeforeUnmount(() => {
 }
 
 .list-count {
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 </style>

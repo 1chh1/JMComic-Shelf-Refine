@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import AppearanceSettings from '../../shared/AppearanceSettings.vue'
+import AboutSoftware from '../components/AboutSoftware.vue'
+import AuthorTransfer from '../../shared/AuthorTransfer.vue'
+import {t} from '../../i18n'
+import {hideHanman} from '../rankingFilter'
 import {night} from '../theme'
-import {temporaryActive} from '../library'
+import {temporaryActive,followingActive} from '../library'
 import MobileSheet from '../components/MobileSheet.vue'
 import {recover,type Recovery,writing} from '../accounts'
 import {modelOperations} from '../models'
@@ -65,9 +70,13 @@ async function execute(){
   <button class="account-link danger" @click="forget(a.uid)">移除</button>
  </template>
 </div>
-<button class="ref-field" style="text-align:left;font-weight:600" @click="temporaryActive=false;overviewActive=true;emit('navigate','favorite')">收藏总览 · 导入桌面档案　›</button>
+<button class="ref-field" style="text-align:left;font-weight:600" @click="followingActive=false;temporaryActive=false;overviewActive=true;emit('navigate','favorite')">收藏总览 · 导入桌面档案　›</button>
+<AuthorTransfer/>
 <div class="ref-title"><h2>设置</h2></div>
-<label class="ref-option">深色模式<input v-model="night" type="checkbox" role="switch" /></label>
+<label class="ref-option">{{t('ranking.hideHanman')}}<input v-model="hideHanman" type="checkbox" role="switch" /></label>
+<!-- 配色卡已接管选择，保留旧明暗绑定以兼容已有偏好。 -->
+<label v-show="false" class="ref-option">{{t('appearance.quick')}}<input v-model="night" type="checkbox" role="switch" /></label>
+<AppearanceSettings mobile/>
 <ModelSettings/>
 <div class="ref-title"><h2>阅读偏好</h2></div>
 <div class="ref-option">历史来源<select :value="historySource" @change="setHistorySource(($event.target as HTMLSelectElement).value==='local'?'local':'official')"><option value="local">本机记录</option><option value="official">账号历史</option></select></div>
@@ -85,14 +94,13 @@ async function execute(){
  <button v-if="!finalStep" class="ref-field danger" @click="finalStep=true">继续重置</button>
  <button v-else-if="recovery" class="ref-primary" :disabled="resetting" @click="execute">确认{{titles[recovery]}}</button>
 </MobileSheet>
-<div class="ref-title"><h2>关于移动端</h2></div>
-<div class="about"><b>Shelf Refine · 8.4.2</b><p>移动端专注快速浏览、便捷阅读和数据同步。大批量收藏管理、跨账号清理及向量索引维护请使用桌面端。</p><p>在书架中导入桌面端导出的收藏总览 JSON。自定义标签按来源账号保存，重命名和简介仅在本机总览中生效。</p></div>
+<AboutSoftware/>
 </section></template>
 <style scoped>
 .account-row{display:flex;gap:4px;align-items:center;padding:10px 0;border-bottom:1px solid #8882}
 .account-row div{flex:1;min-width:0;overflow-wrap:anywhere}
 .account-row small,.account-empty{display:block;font-size:12px;opacity:.72;margin:5px 0 10px}
-.account-link{font-size:13px;color:#cd5a15;padding:10px 4px;background:none;border:0}
+.account-link{font-size:13px;color:var(--m-accent, #cd5a15);padding:10px 4px;background:none;border:0}
 .recovery{width:100%;background:none;border:0;text-align:left}
-.danger{color:#bd3740}
+.danger{color:var(--ui-danger, #bd3740)}
 </style>

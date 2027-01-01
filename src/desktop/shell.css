@@ -131,11 +131,16 @@ footer { flex: none; background: var(--shell-side); border-top: 1px solid var(--
 .shell-tasks :deep(.n-tabs-nav) { padding-inline: 12px; box-sizing: border-box; }
 .shell-tasks :deep(.n-tabs-nav__suffix) { color: var(--shell-hot); font-variant-numeric: tabular-nums; }
 .shell-tasks :deep(.progresses-selection-container .selected) { background: var(--shell-tint); }
-@media (max-height: 820px) {
-  .brand, .shell-header { height: 57px; }
+/* Fit the 18 navigation actions above the transfer bar at common window heights. */
+@media (max-height: 980px) {
   .nav-group { margin: 4px 0 8px; }
   .group-title { margin-bottom: 3px; }
-  .shell-rail .nav-link { height: 31px; margin-block: 1px; }
+  .shell-rail .nav-link { height: clamp(30px, calc((100vh - 257px) / 18), 38px); margin-block: 1px; }
+}
+@media (max-height: 820px) {
+  .brand, .shell-header { height: 57px; }
+  .nav-group { margin: 2px 0 5px; }
+  .shell-rail .nav-link { height: clamp(28px, calc((100vh - 210px) / 18), 32px); margin-block: 0; }
   .nav-tools { padding-top: 6px; }
 }
 @media (max-width: 950px) {

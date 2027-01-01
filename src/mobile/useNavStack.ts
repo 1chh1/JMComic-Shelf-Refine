@@ -20,12 +20,15 @@ export type MobileScreen =
   | 'settings'
   | 'tasks'
   | 'detail'
+  | 'authorWorks'
 
 export interface DetailTarget {
   comicId: number
   title: string
   /// 本地库存等已经握有完整详情时直接带上，详情页无需先请求服务器
   comic?: Comic
+  /// 从任务画廊打开同一本书时，仍要保留中间的画廊层。
+  fromGallery?: boolean
 }
 
 export interface NovelTarget {
@@ -36,7 +39,19 @@ export interface SearchTarget {
   keyword: string
 }
 
-export type ScreenTarget = DetailTarget | NovelTarget | SearchTarget
+export interface AuthorTarget { authorName: string }
+export type ScreenTarget = DetailTarget | NovelTarget | SearchTarget | AuthorTarget
+
+export function isAuthorTarget(target?: ScreenTarget): target is AuthorTarget {
+  return !!target && 'authorName' in target
+}
+
+// Only consult a root tab after all sheets and pushed screens have been dismissed.
+const rootBack = new Map<MobileScreen, () => boolean>()
+export function useRootBack(screen: MobileScreen, handle: () => boolean) {
+  rootBack.set(screen, handle)
+  onBeforeUnmount(() => { if (rootBack.get(screen) === handle) rootBack.delete(screen) })
+}
 
 export function isNovelTarget(target: ScreenTarget | undefined): target is NovelTarget {
   return target !== undefined && 'novel' in target
@@ -56,12 +71,14 @@ const EXIT_HINT_MS = 2000
 // ---------- 浮层层栈（纯内存） ----------
 interface OverlayLayer {
   close: () => void
+  canGoBack?: () => boolean
 }
 
 const overlayLayers: OverlayLayer[] = []
+export const hasOverlay = () => overlayLayers.length > 0
 
-function openOverlayLayer(close: () => void) {
-  overlayLayers.push({ close })
+function openOverlayLayer(close: () => void, canGoBack?: () => boolean) {
+  overlayLayers.push({ close, canGoBack })
 }
 
 function closeTopOverlay(after?: () => void) {
@@ -74,7 +91,7 @@ function closeTopOverlay(after?: () => void) {
   after?.()
 }
 
-export function useOverlayLayer(showing: Ref<boolean>) {
+export function useOverlayLayer(showing: Ref<boolean>, canGoBack?: () => boolean) {
   let attached = false
 
   watch(
@@ -86,7 +103,7 @@ export function useOverlayLayer(showing: Ref<boolean>) {
           openOverlayLayer(() => {
             attached = false
             showing.value = false
-          })
+          }, canGoBack)
         }
         return
       }
@@ -116,7 +133,7 @@ export function useNavStack(root: MobileScreen = 'search') {
   const currentTarget = computed(() => stack.value[stack.value.length - 1].target)
   const currentDetail = computed(() => {
     const target = currentTarget.value
-    return target !== undefined && !isNovelTarget(target) && !isSearchTarget(target) ? target : undefined
+    return target !== undefined && !isNovelTarget(target) && !isSearchTarget(target) && !isAuthorTarget(target) ? target : undefined
   })
   const canPop = computed(() => stack.value.length > 1)
 
@@ -133,13 +150,14 @@ export function useNavStack(root: MobileScreen = 'search') {
   function push(screen: MobileScreen, target?: ScreenTarget) {
     clearExitHint()
     // 同一本漫画已在栈里：直接退到原来那层，不重复压栈
-    if (screen === 'detail' && target !== undefined && !isNovelTarget(target) && !isSearchTarget(target)) {
+    if (screen === 'detail' && target !== undefined && !isNovelTarget(target) && !isSearchTarget(target) && !isAuthorTarget(target) && !target.fromGallery) {
       const index = stack.value.findIndex(
         (entry) =>
           entry.screen === 'detail' &&
           entry.target !== undefined &&
           !isNovelTarget(entry.target) &&
           !isSearchTarget(entry.target) &&
+          !isAuthorTarget(entry.target) &&
           entry.target.comicId === target.comicId,
       )
       if (index >= 0) {
@@ -181,6 +199,8 @@ export function useNavStack(root: MobileScreen = 'search') {
   function handleBack() {
     if (overlayLayers.length > 0) {
       clearExitHint()
+      // A pending write may prevent the sheet from closing. Keep its back handler attached.
+      if (overlayLayers[overlayLayers.length - 1].canGoBack?.() === false) return
       closeTopOverlay()
       return
     }
@@ -192,6 +212,10 @@ export function useNavStack(root: MobileScreen = 'search') {
     if (stack.value.length > 1) {
       clearExitHint()
       stack.value = stack.value.slice(0, -1)
+      return
+    }
+    if (rootBack.get(current.value)?.()) {
+      clearExitHint()
       return
     }
     if (current.value !== root) {

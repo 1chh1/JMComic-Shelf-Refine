@@ -26,7 +26,6 @@ import UpdateExportedComicsButton from './components/UpdateExportedComicsButton.
 import { useI18n } from '../../i18n.ts'
 import { useLocalTags } from '../../localTags.ts'
 import { tagExpandLabel } from '../../tagCloudPaging.ts'
-import { splitAuthorNames } from '../../authorNames.ts'
 import { openReaderForComic } from '../../reader/localReader.ts'
 
 const store = useStore()
@@ -40,14 +39,10 @@ const gridStyle = useGridColumns(listRef, () => store.gridItemWidth)
 const checkedIds = ref<Set<number>>(new Set())
 const { dropdownX, dropdownY, dropdownShowing, dropdownOptions, showDropdown } = useDropdown()
 
-// 标签云：本地标签（下载目录 + 导出目录共用一份）和收藏的作者是两类 facet，分开取、分开筛
-// 选中的筛选项用前缀区分（tag: / author:），同名也不会串
 const selectedFilters = ref<string[]>([])
-const tagsExpanded = ref<boolean>(false)
-const { tags: tagStats, authors: favoriteAuthorItems, tagPaging, loadLocalTags: reloadTags } =
-  useLocalTags()
+const tagsExpanded = ref(false)
+const { tags: tagStats, tagPaging, loadLocalTags: reloadTags } = useLocalTags()
 
-/// 标签分页：初始 30 个，每次「展开更多」+50，收起回 30；收藏的作者仍然全量展示
 const {
   visible: visibleTags,
   remaining: remainingTags,
@@ -57,39 +52,14 @@ const {
   collapse: collapseTags,
 } = tagPaging
 
-/// 标签云里一共多少项（本地标签 + 收藏的作者）
-const tagCloudCount = computed(() => tagStats.value.length + favoriteAuthorItems.value.length)
-
-function tagFilterKey(name: string): string {
+const tagCloudCount = computed(() => tagStats.value.length)
+function tagFilterKey(name: string) {
   return `tag:${name}`
 }
-
-function authorFilterKey(name: string): string {
-  return `author:${name}`
-}
-
-/// 筛选项 key -> 要比漫画的哪个字段：标签比 tags，收藏的作者比 author
-const filterByKey = computed(() => {
-  const filters = new Map<string, { name: string; byAuthor: boolean }>()
-  for (const tag of tagStats.value) {
-    filters.set(tagFilterKey(tag.name), { name: tag.name, byAuthor: false })
-  }
-  for (const author of favoriteAuthorItems.value) {
-    filters.set(authorFilterKey(author.name), { name: author.name, byAuthor: true })
-  }
-  return filters
-})
-
-/// 一项筛选项算不算命中：作者是作者名，要和漫画的 author 比，不能去 tags 里找
+const filterByKey = computed(() => new Map(tagStats.value.map(tag => [tagFilterKey(tag.name), tag.name])))
 function comicMatchesFilter(comic: Comic, key: string): boolean {
-  const filter = filterByKey.value.get(key)
-  if (filter === undefined) {
-    return false
-  }
-  // 作者字段可能整串带着分隔符，切分后再比，保证单个作者名能对上
-  return filter.byAuthor
-    ? splitAuthorNames(comic.author ?? []).includes(filter.name)
-    : (comic.tags ?? []).includes(filter.name)
+  const name = filterByKey.value.get(key)
+  return name !== undefined && (comic.tags ?? []).includes(name)
 }
 
 function toggleFilter(key: string) {
@@ -99,8 +69,8 @@ function toggleFilter(key: string) {
   currentPage.value = 1
 }
 
-// 换目录/更新库存、取消收藏作者后，把已经不存在的筛选项从筛选里去掉
-watch([tagStats, favoriteAuthorItems], () => {
+// 换目录或更新库存后移除已不存在的标签。
+watch(tagStats, () => {
   if (selectedFilters.value.length === 0) {
     return
   }
@@ -408,21 +378,6 @@ function useDropdown() {
           </n-button>
         </template>
         <div class="flex max-h-[60vh] flex-col gap-2 overflow-auto rounded-md bg-white p-3 shadow-lg">
-          <!-- 收藏的作者单独一组：点它筛的是漫画的 author 字段，不是 tags -->
-          <div v-if="favoriteAuthorItems.length > 0" class="flex flex-col gap-1">
-            <span class="text-xs text-gray-500">{{ t('author.favoriteGroup') }}</span>
-            <div class="flex flex-wrap items-center gap-1">
-              <n-tag
-                v-for="author in favoriteAuthorItems"
-                :key="`author-${author.name}`"
-                size="small"
-                checkable
-                :checked="selectedFilters.includes(authorFilterKey(author.name))"
-                @update:checked="toggleFilter(authorFilterKey(author.name))">
-                {{ author.name }}
-              </n-tag>
-            </div>
-          </div>
 
           <div v-if="tagStats.length > 0" class="flex flex-col gap-1">
             <span class="text-xs text-gray-500">{{ t('downloaded.localTags') }}</span>

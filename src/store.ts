@@ -1,3 +1,4 @@
+import { isDark, setDarkMode } from './shared/appearance'
 import { defineStore } from 'pinia'
 import {
   ComicLayout,
@@ -22,7 +23,6 @@ const COMIC_LAYOUT_KEY = 'view:comicLayout'
 const GRID_SIZE_KEY = 'view:gridSize'
 const FAVORITE_GRID_COLUMNS_KEY = 'view:favoriteGridColumns'
 const FAVORITE_LIST_SCALE_KEY = 'view:favoriteListScale'
-export const DESKTOP_DARK_MODE_KEY = 'view:desktopDarkMode'
 const COVER_PREVIEW_KEY = 'view:coverPreview'
 /// 封面悬停预览的放大倍数范围（2 倍 ~ 3 倍）
 export const COVER_PREVIEW_SCALE_MIN = 2
@@ -84,7 +84,7 @@ export const useStore = defineStore('store', () => {
     soutuNotified.value=true
     writePreference('view:soutuNotified','1')
   }
-  const darkMode = ref(false)
+  const darkMode = isDark
   /// 网格列宽和主窗口尺寸都跟着它
   const gridItemWidth = computed(() => GRID_ITEM_WIDTHS[gridSize.value])
   const coverPreview = ref<boolean>(true)
@@ -261,15 +261,6 @@ export const useStore = defineStore('store', () => {
     writePreference(FAVORITE_LIST_SCALE_KEY, String(scale))
   }
 
-  function setDarkMode(enabled: boolean) {
-    darkMode.value = enabled
-    writePreference(DESKTOP_DARK_MODE_KEY, enabled ? '1' : '0')
-  }
-
-  function loadDarkMode() {
-    darkMode.value = readPreference(DESKTOP_DARK_MODE_KEY) === '1'
-  }
-
   function setCoverPreviewScale(scale: number) {
     const clamped = Math.min(COVER_PREVIEW_SCALE_MAX, Math.max(COVER_PREVIEW_SCALE_MIN, scale))
     coverPreviewScale.value = clamped
@@ -277,7 +268,6 @@ export const useStore = defineStore('store', () => {
   }
 
   function loadViewPreferences() {
-    loadDarkMode()
     const favoriteColumns = readPreference(FAVORITE_GRID_COLUMNS_KEY)
     if (favoriteColumns === '8' || favoriteColumns === '5') {
       favoriteGridColumns.value = favoriteColumns === '8' ? 8 : 5
@@ -355,7 +345,6 @@ export const useStore = defineStore('store', () => {
     soutuNotified, acknowledgeSoutu,
     darkMode,
     setDarkMode,
-    loadDarkMode,
     coverPreview,
     setCoverPreview,
     coverPreviewScale,

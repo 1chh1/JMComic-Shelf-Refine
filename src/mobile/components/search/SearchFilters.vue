@@ -119,18 +119,18 @@ const timeActive = computed(() => props.year !== 0 || props.month !== 0)
 .chip {
   flex: 0 0 auto;
   padding: 5px 11px;
-  border: 1px solid #e6e6e6;
+  border: 1px solid var(--m-line, #e6e6e6);
   border-radius: 999px;
-  background: #fff;
-  color: #555;
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #555);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .chip.active {
-  border-color: #ff7a00;
-  background: #fff2e6;
-  color: #d96200;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
   font-weight: 600;
 }
 
@@ -153,7 +153,7 @@ const timeActive = computed(() => props.year !== 0 || props.month !== 0)
   gap: 6px;
   padding: 8px 10px;
   border-radius: 12px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .time-row {
@@ -169,7 +169,7 @@ const timeActive = computed(() => props.year !== 0 || props.month !== 0)
 
 .time-hint {
   margin: 0;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -177,10 +177,10 @@ const timeActive = computed(() => props.year !== 0 || props.month !== 0)
 .time-reset {
   align-self: flex-start;
   padding: 3px 10px;
-  border: 1px solid #ffd0a6;
+  border: 1px solid var(--m-line, #ffd0a6);
   border-radius: 999px;
-  background: #fff7f0;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff7f0));
+  color: var(--m-accent, #d96200);
   font-size: 11px;
 }
 </style>

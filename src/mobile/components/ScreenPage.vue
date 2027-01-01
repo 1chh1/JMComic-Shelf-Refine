@@ -2,12 +2,12 @@
 import { ref } from 'vue'
 import type { Component } from 'vue'
 import { provideScrollHost } from '../useScrollHost.ts'
-import type { DetailTarget, MobileScreen } from '../useNavStack.ts'
+import type { ScreenTarget, MobileScreen } from '../useNavStack.ts'
 
 /// 一屏一个滚动容器：滑动切页后各屏滚动位置独立，返回时也是原位置
 const props = defineProps<{ view: Component; viewProps?: Record<string, unknown> }>()
 const emit = defineEmits<{
-  navigate: [screen: MobileScreen, detail?: DetailTarget]
+  navigate: [screen: MobileScreen, detail?: ScreenTarget]
   login: []
   search: [keyword: string]
 }>()
@@ -21,7 +21,7 @@ provideScrollHost(host)
     <component
       :is="props.view"
       v-bind="props.viewProps"
-      @navigate="(screen: MobileScreen, detail?: DetailTarget) => emit('navigate', screen, detail)"
+      @navigate="(screen: MobileScreen, detail?: ScreenTarget) => emit('navigate', screen, detail)"
       @login="emit('login')"
       @search="(keyword: string) => emit('search', keyword)" />
   </div>

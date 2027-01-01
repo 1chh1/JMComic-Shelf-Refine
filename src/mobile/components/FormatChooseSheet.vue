@@ -54,17 +54,17 @@ function choose(value: string) {
   flex-direction: column;
   gap: 2px;
   padding: 12px 14px;
-  border: 1px solid #ffe0c7;
+  border: 1px solid var(--m-line, #ffe0c7);
   border-radius: 12px;
-  background: #fff9f3;
-  color: #333;
+  background: var(--ui-tint, var(--m-panel, #fff9f3));
+  color: var(--m-ink, #333);
   text-align: left;
 }
 
 /* 默认项：橙色描边 + 右侧勾，提示这次默认选的是它 */
 .sheet-option.current {
-  border-color: #ff7a00;
-  background: #fff2e6;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
 }
 
 .sheet-option:disabled {
@@ -72,13 +72,13 @@ function choose(value: string) {
 }
 
 .option-name {
-  color: #d96200;
+  color: var(--m-accent, #d96200);
   font-size: 14px;
   font-weight: 600;
 }
 
 .option-hint {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
 }
 
@@ -86,6 +86,6 @@ function choose(value: string) {
   position: absolute;
   top: 12px;
   right: 14px;
-  color: theme('colors.jm.orange');
+  color: var(--m-accent, theme('colors.jm.orange'));
 }
 </style>

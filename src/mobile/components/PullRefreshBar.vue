@@ -69,9 +69,9 @@ const label = computed(() => {
   gap: 6px;
   padding: 5px 13px;
   border-radius: 999px;
-  background: #fff;
+  background: var(--m-page, #fff);
   box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
-  color: #777;
+  color: var(--m-muted, #777);
   font-size: 12px;
   white-space: nowrap;
   opacity: var(--fade);
@@ -100,15 +100,15 @@ const label = computed(() => {
 
 /* 到阈值：箭头翻上去，提示可以松手 */
 .pull-refresh.is-ready .arrow {
-  color: #ff7a00;
+  color: var(--m-accent, #ff7a00);
   transform: rotate(-135deg);
 }
 
 .spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid #ffd6b0;
-  border-top-color: #ff7a00;
+  border: 2px solid var(--m-line, #ffd6b0);
+  border-top-color: var(--ui-accent, #ff7a00);
   border-radius: 50%;
   animation: spin 620ms linear infinite;
 }

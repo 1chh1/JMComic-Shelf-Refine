@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { filterRanking, hideHanman } from '../rankingFilter'
 import { useMessage } from 'naive-ui'
 import { commands } from '../../bindings.ts'
 import type { GetWeeklyInfoRespData, GetWeeklyResult, SearchResult } from '../../bindings.ts'
@@ -53,6 +54,8 @@ const result = ref<SearchResult>()
 const loading = ref(false)
 const failed = ref(false)
 
+const visibleRanking = computed(() => filterRanking(result.value?.content ?? [], order.value, hideHanman.value, category.value))
+const hiddenCount = computed(() => (result.value?.content.length ?? 0) - visibleRanking.value.length)
 const rankingPageCount = computed(() => pageCountOf(result.value?.total ?? 0, RANKING_PAGE_SIZE))
 
 /// keepOnFailure：下拉刷新失败时保留旧榜单，只弹轻提示
@@ -370,9 +373,11 @@ onBeforeUnmount(() => {
         @retry="loadRanking" />
 
       <template v-else>
-        <comic-grid>
+        <p v-if="hiddenCount" class="count" role="status">{{ t('ranking.hiddenHanman', { count: hiddenCount }) }}</p>
+        <p v-if="!visibleRanking.length" class="count">{{ t('ranking.filteredPage') }}</p>
+        <comic-grid v-else>
           <comic-grid-card
-            v-for="(comic, index) in result?.content ?? []"
+            v-for="(comic, index) in visibleRanking"
             :key="comic.id"
             :image="coverThumbUrl(comic.id)"
             :title="comic.name"
@@ -466,23 +471,23 @@ onBeforeUnmount(() => {
 .chip {
   flex: 0 0 auto;
   padding: 6px 12px;
-  border: 1px solid #e8e8e8;
+  border: 1px solid var(--m-line, #e8e8e8);
   border-radius: 999px;
-  background: #fff;
-  color: #666;
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #666);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .chip.active {
-  border-color: #ff7a00;
-  background: #ff7a00;
-  color: #fff;
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
 }
 
 .count {
   margin: 0;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 </style>

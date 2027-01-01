@@ -150,16 +150,16 @@ function onListScroll() {
   min-width: 118px;
   height: 40px;
   padding: 0 12px;
-  border: 1px solid #e2e2e2;
+  border: 1px solid var(--m-line, #e2e2e2);
   border-radius: 10px;
-  background: #fff;
-  color: #333;
+  background: var(--m-page, #fff);
+  color: var(--m-ink, #333);
   font-size: 14px;
   font-weight: 600;
 }
 
 .pager-current:active {
-  background: #f4f4f4;
+  background: var(--m-panel, #f4f4f4);
 }
 
 /* 窄列表：高度受限、可滚动，点某项直接跳页 */
@@ -184,17 +184,17 @@ function onListScroll() {
   border: none;
   border-radius: 8px;
   background: none;
-  color: #333;
+  color: var(--m-ink, #333);
   font-size: 14px;
 }
 
 .jump-item:active {
-  background: #f4f4f4;
+  background: var(--m-panel, #f4f4f4);
 }
 
 .jump-item.active {
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
   font-weight: 700;
 }
 </style>

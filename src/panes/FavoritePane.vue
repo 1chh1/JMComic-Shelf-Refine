@@ -1468,7 +1468,7 @@ watch(() => pendingFolderRefresh.value && store.currentTabName === 'favorite' &&
         class="favorite-list-row flex items-center rounded cursor-pointer select-none transition-colors hover:bg-gray-1"
         :class="selectedIds.has(comic.id) ? 'bg-blue-1' : ''"
         @click="toggleSelect(comic.id)">
-        <n-icon :size="20 * store.favoriteListScale" :color="selectedIds.has(comic.id) ? '#2080f0' : '#c8c8c8'">
+        <n-icon :size="20 * store.favoriteListScale" :color="selectedIds.has(comic.id) ? 'var(--ui-primary, #2080f0)' : '#c8c8c8'">
           <PhCheckCircle v-if="selectedIds.has(comic.id)" />
           <PhCircle v-else />
         </n-icon>
@@ -1539,12 +1539,13 @@ watch(() => pendingFolderRefresh.value && store.currentTabName === 'favorite' &&
 
 .favorite-card-select[aria-checked='true'] {
   opacity: 1;
-  border-color: #1677d2;
-  background-color: #1677d2;
+  color: var(--ui-on-primary, white);
+  border-color: var(--ui-primary, #1677d2);
+  background-color: var(--ui-primary, #1677d2);
 }
 
 .favorite-card-select:focus-visible {
-  outline: 2px solid #8bc9ff;
+  outline: 2px solid var(--ui-accent, #8bc9ff);
   outline-offset: 2px;
 }
 

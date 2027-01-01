@@ -377,7 +377,7 @@ async function openLocal(entry: LocalHistoryEntry) {
 }
 
 .cal-day.selected {
-  outline: 2px solid #ff7a00;
+  outline: 2px solid var(--ui-accent, #ff7a00);
   color: #d96200;
   font-weight: 700;
 }

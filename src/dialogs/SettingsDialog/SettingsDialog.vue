@@ -7,6 +7,7 @@ import VectorSettings from '../../ai/VectorSettings.vue'
 import AiSettings from '../../ai/AiSettings.vue'
 import UtilityDrawer from '../../desktop/UtilityDrawer.vue'
 import AccountSettings from './components/AccountSettings.vue'
+import AuthorTransfer from '../../shared/AuthorTransfer.vue'
 import DownloadSettings from './components/DownloadSettings.vue'
 import NetworkSettings from './components/NetworkSettings.vue'
 import ExportSettings from './components/ExportSettings.vue'
@@ -43,7 +44,10 @@ async function showConfigInFileManager() {
       </nav>
       <section :key="currentTabName" class="settings-body">
         <h2>{{ t('settings.tab.' + currentTabName) }}</h2>
-        <AccountSettings v-if="currentTabName === 'account'" :profile-mode="true" />
+        <template v-if="currentTabName === 'account'">
+          <AccountSettings :profile-mode="true" />
+          <AuthorTransfer />
+        </template>
         <template v-else-if="currentTabName === 'downloadExport'">
           <DownloadSettings />
           <div class="my-4 h-px w-full bg-gray-200" />

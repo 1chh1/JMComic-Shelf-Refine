@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { t } from '../../i18n.ts'
 import { useMessage } from 'naive-ui'
-import { shelf, galleryUrl, type Book, type Photo } from '../../desktop/localShelf.ts'
+import { shelf, galleryUrl, type Book, type Photo } from '../../shared/localShelf.ts'
 import { coverThumbUrl, PROTOCOL_BASE } from '../../reader/protocol.ts'
 import { getProgress } from '../../reader/progress.ts'
 import { useStore } from '../../store.ts'
 import { useOverlayLayer, type DetailTarget } from '../useNavStack.ts'
 import { resources, libraryRevision, saveToAlbum, type LocalBook } from '../resources.ts'
 
-const props = defineProps<{ tab: string }>()
+const props = defineProps<{ tab: string; active?: boolean }>()
 const emit = defineEmits<{ detail: [target: DetailTarget] }>()
 const store = useStore()
 const message = useMessage()
@@ -27,6 +28,10 @@ const viewer = ref(false)
 const position = ref(0)
 const photo = computed(() => photos.value[position.value])
 const zoom = ref(1)
+const imageHost = ref<HTMLElement>()
+const hasSource = computed(() => Number.isSafeInteger(photo.value?.comicId) && photo.value.comicId > 0)
+let resume: { id: string; top: number; left: number } | undefined
+let imageOffset: typeof resume
 const confirm = ref(false)
 const question = ref('')
 useOverlayLayer(viewer)
@@ -35,7 +40,7 @@ let action: () => Promise<unknown>
 let version = 0
 async function refresh(force = false) {
   const current = ++version
-  loading.value = props.tab !== '本地漫画' || !books.value.length
+  loading.value = props.tab === '画廊' ? !photos.value.length : props.tab !== '本地漫画' || !books.value.length
   error.value = ''
   try {
     if (props.tab === '本地漫画') {
@@ -49,10 +54,28 @@ async function refresh(force = false) {
       if (current === version) temp.value = data
     } else if (props.tab === '画廊') {
       const data = await shelf.gallery()
-      if (current === version) photos.value = data
+      if (current !== version) return
+      const id = viewer.value ? photo.value?.id : props.active ? resume?.id : undefined
+      photos.value = data
+      if (id) {
+        // The reader can add, replace or delete an image while detail is open.
+        const index = data.findIndex(item => item.id === id)
+        if (resume) imageOffset = resume
+        resume = undefined
+        if (index < 0) {
+          viewer.value = false
+          imageOffset = undefined
+        } else {
+          position.value = index
+          viewer.value = true
+        }
+      }
     }
   } catch (e) {
-    if (current === version) error.value = String(e)
+    if (current === version) {
+      if (props.active) resume = undefined
+      error.value = String(e)
+    }
   } finally {
     if (current === version) loading.value = false
   }
@@ -68,6 +91,10 @@ watch(
   { immediate: true },
 )
 watch(libraryRevision, () => refresh())
+watch(() => props.active, active => {
+  if (active && resume) void refresh()
+})
+onBeforeUnmount(() => { version++ })
 watch(query, () => {
   selected.value = []
 })
@@ -139,9 +166,25 @@ function read(book: LocalBook, index?: number) {
 }
 function show(i: number) {
   if (i < 0 || i >= photos.value.length) return
+  resume = imageOffset = undefined
   zoom.value = 1
   position.value = i
   viewer.value = true
+}
+async function openSource() {
+  const item = photo.value
+  if (!props.active || !viewer.value || !hasSource.value || confirm.value || busy.value) return
+  resume = { id: item.id, top: imageHost.value?.scrollTop ?? 0, left: imageHost.value?.scrollLeft ?? 0 }
+  viewer.value = false
+  await nextTick()
+  if (props.active && resume?.id === item.id)
+    emit('detail', { comicId: item.comicId, title: item.comicTitle, fromGallery: true })
+}
+function restoreOffset() {
+  if (imageOffset && imageOffset.id === photo.value?.id) {
+    imageHost.value?.scrollTo(imageOffset.left, imageOffset.top)
+    imageOffset = undefined
+  }
 }
 let x = 0,
   y = 0
@@ -261,11 +304,17 @@ function discard(item: Photo) {
         </div>
         <div
           :key="photo.id"
+          ref="imageHost"
           class="image"
           @touchstart.passive="start"
           @touchend.passive="end"
           @dblclick="zoom = zoom === 1 ? 2 : 1">
-          <img :src="galleryUrl(photo)" :style="{ width: zoom * 100 + '%' }" alt="原图无法读取" />
+          <img @load="restoreOffset" :src="galleryUrl(photo)" :style="{ width: zoom * 100 + '%' }" alt="原图无法读取" />
+        </div>
+        <div class="line origin">
+          <span>{{ photo.chapterTitle || '#' + (photo.chapterIndex + 1) }}</span>
+          <small>{{ t('shelf.number', { n: photo.pageIndex + 1 }) }}</small>
+          <button :disabled="!hasSource || busy" @click="openSource">{{ t(hasSource ? 'shelf.source' : 'shelf.noSource') }}</button>
         </div>
         <div class="line">
           <button @click="show(position - 1)">上一张</button>
@@ -302,16 +351,16 @@ function discard(item: Photo) {
   gap: 6px;
 }
 article {
-  background: white;
+  background: var(--m-page, white);
   border-radius: 14px;
   padding: 12px;
   overflow-wrap: anywhere;
-  color: #302937;
+  color: var(--m-ink, #302937);
 }
 p,
 small {
   display: block;
-  color: #817886;
+  color: var(--m-muted, #817886);
   font-size: 12px;
   margin: 5px 0;
   line-height: 1.6;
@@ -319,33 +368,33 @@ small {
 button,
 select,
 input[type='search'] {
-  background: #f5f1f5;
+  background: var(--m-panel, #f5f1f5);
   border: 0;
   border-radius: 10px;
   padding: 9px;
-  color: #55485e;
+  color: var(--m-ink, #55485e);
   font-size: 13px;
   min-height: 38px;
 }
 input[type='search'] {
   flex: 1;
   min-width: 0;
-  background: white;
+  background: var(--m-page, white);
 }
 input[type='checkbox'] {
   width: 20px;
   height: 20px;
-  accent-color: #cf526c;
+  accent-color: var(--ui-accent, #cf526c);
 }
 button:disabled {
   opacity: 0.5;
 }
 .danger {
-  color: #c3384f;
+  color: var(--ui-danger, #c3384f);
 }
 .primary {
-  background: #cf526c;
-  color: white;
+  background: var(--ui-primary, #cf526c);
+  color: var(--ui-on-primary, white);
   margin-right: 5px;
 }
 .cover {
@@ -353,7 +402,7 @@ button:disabled {
   aspect-ratio: 3/4;
   object-fit: cover;
   border-radius: 9px;
-  background: #eee;
+  background: var(--m-panel, #eee);
 }
 .body {
   flex: 1;
@@ -368,7 +417,7 @@ button:disabled {
 }
 .parts {
   margin-top: 10px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--m-line, #eee);
 }
 .parts > .line {
   margin: 5px 0;
@@ -407,6 +456,20 @@ button:disabled {
 }
 .viewer button {
   padding: 7px;
+  white-space: nowrap;
+}
+.origin {
+  color: #ddd;
+  font-size: 13px;
+}
+.origin small {
+  color: inherit;
+  white-space: nowrap;
+  margin-right: auto;
+}
+.origin button {
+  background: #ffcfac;
+  color: #47230e;
 }
 .image {
   flex: 1;

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useStore} from '../../store'
+import {t} from '../../i18n'
 import {computed,ref,watch} from 'vue'
 import {PhBookOpen,PhNotePencil,PhSlidersHorizontal} from '@phosphor-icons/vue'
 import {archive,owner,normalized,uniqueTags,fault,refreshLibrary,revision,jumpToBook} from '../library'
@@ -9,9 +11,10 @@ import ArchiveEditor from '../components/ArchiveEditor.vue'
 import ArchiveImport from '../components/ArchiveImport.vue'
 import type {DetailTarget} from '../useNavStack'
 const emit=defineEmits<{navigate:[screen:'detail',target:DetailTarget]}>()
+const store=useStore()
 const {scrollToTop}=useScreenScroll()
 const account=ref(''),query=ref(''),scope=ref('all'),tag=ref(''),sort=ref('rank'),folder=ref(''),official=ref('')
-const page=ref(1),editing=ref<number>(),expanded=ref(false),images=ref(false)
+const page=ref(1),editing=ref<number>(),expanded=ref(false),images=ref(true)
 const users=computed(()=>Object.keys(archive.value?.accounts||{}))
 const hidden=computed(()=>new Set(archive.value?.hidden))
 const entries=computed(()=>Object.entries(archive.value?.comics||{}).map(([raw,b])=>{
@@ -65,7 +68,9 @@ function turn(n:number){page.value=n;scrollToTop()}
 </script>
 <template>
 <div class="archive81">
- <div class="ref-title"><h2>收藏总览 <small>{{entries.length}}</small></h2></div><ArchiveImport @imported="reset"/>
+ <div class="ref-title"><h2>收藏总览 <small>{{entries.length}}</small></h2>
+  <label class="covers81"><input v-model="images" type="checkbox"/>{{t('overview.networkCovers')}}</label>
+ </div><ArchiveImport @imported="reset"/>
  <div v-if="fault" class="ref-empty">{{fault}}<br/><button @click="refreshLibrary">重试</button></div>
  <div v-else-if="!entries.length" class="intro81">
   <PhBookOpen :size="32"/><h3>把桌面书架带到手机</h3>
@@ -82,8 +87,7 @@ function turn(n:number){page.value=n;scrollToTop()}
   <select v-if="account" v-model="folder" aria-label="收藏夹" class="ref-field"><option value="">全部收藏夹</option><option v-for="(name,k) in archive?.accounts[account]?.folders" :key="k" :value="String(k)">{{name}}</option></select>
   <div class="ref-pair"><select v-model="tag" aria-label="自定义标签" class="ref-field"><option value="">自定义标签</option><option v-for="v in choices" :key="v" :value="normalized(v)">{{v}}</option></select>
   <select v-model="official" aria-label="官方标签" class="ref-field"><option value="">官方标签</option><option v-for="v in officialTags" :key="v" :value="v">{{v}}</option></select></div>
-  <div class="ref-pair"><select v-model="sort" aria-label="排序" class="ref-field"><option value="rank">收藏顺序</option><option value="author">按作者</option><option value="title">按书名 / 别名</option><option value="tag">按标签</option><option value="id">按编号</option></select>
-  <label><input v-model="images" type="checkbox"/>联网加载封面</label></div>
+  <select v-model="sort" aria-label="排序" class="ref-field"><option value="rank">收藏顺序</option><option value="author">按作者</option><option value="title">按书名 / 别名</option><option value="tag">按标签</option><option value="id">按编号</option></select>
  </div>
  <div class="ref-chips"><button v-for="(name,k) in {all:'全部',dupes:'重复',unique:'独有',pending:'待确认',hidden:'隐藏'}" :key="k" :class="{active:scope===k}" @click="scope=k">{{name}}</button></div>
  <div class="summary81"><span>{{rows.length}} 部 · {{page}} / {{pages}} 页</span><button @click="reset">重置筛选</button></div>
@@ -94,7 +98,7 @@ function turn(n:number){page.value=n;scrollToTop()}
     <b>{{r.note?.alias||r.b.title}}</b>
     <small v-if="r.note?.alias">{{r.b.title}}</small>
     <small>JM{{r.id}} · {{r.b.author}}</small>
-    <span class="owners81" :class="{multi:r.confirmed.length>1}">{{r.sources.map(k=>(archive?.accounts[k].username||k)+(r.confirmed.includes(k)?'':'（待确认）')).join(' / ')}}</span>
+    <span class="owners81" :class="{multi:r.confirmed.length>1,current:r.confirmed.length===1 && r.confirmed[0]===String(store.userProfile?.uid),pending:!r.confirmed.length}">{{r.sources.map(k=>(archive?.accounts[k].username||k)+(r.confirmed.includes(k)?'':'（待确认）')).join(' / ')}}</span>
     <small v-if="r.tags.length" class="labels81">{{r.tags.join(' · ')}}</small>
     <small v-if="r.note?.description">{{r.note.description}}</small>
    </span>
@@ -108,18 +112,22 @@ function turn(n:number){page.value=n;scrollToTop()}
 </div>
 </template>
 <style scoped>
-.archive81 .ref-title{margin-top:10px}.ref-title small{font-size:13px;color:#757b85}
-.archive81 input[type=search]{border:0;background:#f3f5f8;padding:12px 14px;border-radius:13px}
-.archive81 .filter81,.options81 label{display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:13px;margin-bottom:14px;padding:10px;color:#ab471e}
+.archive81 .ref-title{margin-top:10px;flex-wrap:wrap}
+.covers81{display:flex;align-items:center;gap:6px;min-height:42px;font-size:14px;white-space:nowrap}
+.covers81 input{margin:0;width:19px;height:19px;accent-color:var(--ui-accent, #e95e24)}
+.ref-title small{font-size:13px;color:var(--m-muted, #757b85)}
+.archive81 input[type=search]{border:0;background:var(--m-panel, #f3f5f8);padding:12px 14px;border-radius:13px}
+.archive81 .ref-chips button{flex:1 0 auto;padding:9px 6px}
+.archive81 .filter81{display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:13px;margin-bottom:14px;padding:10px;color:var(--m-accent, #ab471e)}
 .summary81,.archive81 article{display:flex;align-items:center;justify-content:space-between}
-.summary81{font-size:12px;color:#757b85}.summary81 button{padding:6px}
-.archive81 article{padding:13px 0;border-bottom:1px solid #edf0f4;gap:6px}
+.summary81{font-size:12px;color:var(--m-muted, #757b85)}.summary81 button{padding:6px}
+.archive81 article{padding:13px 0;border-bottom:1px solid var(--m-line, #edf0f4);gap:6px}
 .entry81{display:flex;flex:1;align-items:center;text-align:left;gap:12px;min-width:0}
-.cover81{display:grid;place-items:center;position:relative;flex:none;width:68px;height:98px;overflow:hidden;border-radius:10px;background:#f2eee8;color:#b89575}
+.cover81{display:grid;place-items:center;position:relative;flex:none;width:68px;height:98px;overflow:hidden;border-radius:10px;background:var(--m-tint, #f2eee8);color:var(--m-accent, #b89575)}
 .cover81 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .meta81{min-width:0;flex:1}.meta81 b,.meta81 small,.owners81{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.meta81 b{font-size:15px}.meta81 small,.owners81{font-size:12px;color:#707784;margin-top:2px}
-.owners81{color:#326bac}.owners81.multi{color:#8355c4}.meta81 .labels81{color:#c65321}
-.archive81 .edit81{display:grid;justify-items:center;gap:3px;padding:12px 7px;color:#a8471b;font-size:12px}
-.intro81{background:#f7f8fa;padding:20px;line-height:1.8;border-radius:16px}.intro81 p{font-size:14px;color:#626975}
+.meta81 b{font-size:15px}.meta81 small,.owners81{font-size:12px;color:var(--m-muted, #707784);margin-top:2px}
+.owners81{color:var(--ui-other, #326bac)}.owners81.current{color:var(--ui-owner,#a84b06)}.owners81.pending{color:var(--ui-warning,#904400)}.owners81.multi{color:var(--ui-multi, #8355c4)}.meta81 .labels81{color:var(--m-accent, #c65321)}
+.archive81 .edit81{display:grid;justify-items:center;gap:3px;padding:12px 7px;color:var(--m-accent, #a8471b);font-size:12px}
+.intro81{background:var(--m-panel, #f7f8fa);padding:20px;line-height:1.8;border-radius:16px}.intro81 p{font-size:14px;color:var(--m-muted, #626975)}
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppearanceSettings from '../../../shared/AppearanceSettings.vue'
 import { COVER_PREVIEW_SCALE_MAX, COVER_PREVIEW_SCALE_MIN, useStore } from '../../../store.ts'
 import { useSoutubot } from '../../../search/soutubot'
 import { NButton, NRadio, NRadioGroup, NSlider, NSwitch, useDialog } from 'naive-ui'
@@ -97,13 +98,7 @@ function onScaleChange(value: number) {
       </n-radio-group>
     </div>
 
-    <div class="flex items-center gap-2 mt-4">
-      <span class="font-bold">{{ t('interface.darkMode') }}</span>
-      <n-switch
-        :aria-label="t('interface.darkMode')"
-        :value="store.darkMode"
-        @update:value="store.setDarkMode" />
-    </div>
+    <AppearanceSettings />
     <div class="flex items-center flex-wrap gap-2 mt-4">
       <span class="font-bold">{{ t('soutu.title') }}</span>
       <n-button size="tiny" quaternary @click="launchSoutu(true)">{{ t('soutu.browser') }} ↗</n-button>

@@ -45,6 +45,7 @@ exports.install = () => {
       events[a.event] = handlers[a.handler]
       return a.handler
     }
+    if (cmd === 'get_comic' && window.sourceOffline) throw { code: 'offline', message: '模拟断网' }
     if (cmd === 'get_comic') return { ...(await base(cmd, a)), chapterInfos: comic.chapterInfos }
     if (cmd === 'open_comic_reader') {
       calls.push([cmd, a])
@@ -128,6 +129,10 @@ exports.install = () => {
 }
 exports.run = async ({ p, assert, wait, click, back, shot }) => {
   const taskPage = () => p.locator('button[aria-label="下载任务"]').first().click()
+  if (process.argv.includes('--gallery-source')) {
+    await verifyGallerySource({p, assert, wait, click, back, taskPage})
+    return
+  }
   await click('连载')
   await p.locator('.comic-card').first().click()
   await wait('button.read')
@@ -229,6 +234,15 @@ exports.run = async ({ p, assert, wait, click, back, shot }) => {
   await click('画廊')
   await p.locator('.grid button').first().click()
   await click('1×')
+  await p.locator('.viewer .origin').getByText('海边').waitFor()
+  await p.locator('.viewer .origin').getByText(/第 [1-3] 页/).waitFor()
+  await click('来源漫画')
+  await wait('button.read')
+  assert.equal(await p.locator('.viewer').count(), 0)
+  assert.equal(await p.evaluate(() => calls.filter(([cmd]) => cmd === 'get_comic').at(-1)[1].aid), 42)
+  await back()
+  await wait('.viewer img')
+  await p.getByText('2×', {exact:true}).waitFor()
   await click('存相册')
   await p.waitForFunction(() => window.album?.bytes > 0)
   await wait('.viewer img')
@@ -264,4 +278,74 @@ exports.run = async ({ p, assert, wait, click, back, shot }) => {
   console.log(
     'PASS simulated selection, pause/resume, failure/retry, restart, account switches, cancel, clear completed, offline, page mode, history, gallery, temporary books and deletion isolation',
   )
+}
+
+async function verifyGallerySource({p, assert, wait, click, back, taskPage}) {
+  await p.setViewportSize({width:320,height:568})
+  await p.evaluate(() => {
+    const photo = {id:'original', comicId:42, comicTitle:'相同标题', chapterTitle:'海边', chapterIndex:2, pageIndex:8, ext:'jpg'}
+    localStorage.photos = JSON.stringify([photo,{...photo,id:'none',comicId:0,chapterTitle:'长章节名'.repeat(20)},{...photo,id:'other',comicId:51}])
+  })
+  const source = p.locator('.viewer .origin button')
+  const requests = () => p.evaluate(() => calls.filter(([cmd]) => cmd === 'get_comic').map(([,a])=>a.aid))
+  const grid = p.locator('.slide:not([inert]) .grid button')
+  await click('本地')
+  await click('画廊')
+  await grid.first().click()
+  await p.getByText('第 9 页').waitFor()
+  assert(await p.locator('.viewer').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await click('下一张')
+  assert(await source.isDisabled())
+  assert(await p.locator('.origin small').evaluate(el=>el.clientWidth===el.scrollWidth && el.getBoundingClientRect().right < 320))
+  assert(await p.locator('.viewer').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  assert.deepEqual(await requests(),[])
+  await click('上一张')
+  await click('1×')
+  await p.waitForFunction(()=>document.querySelector('.viewer .image').scrollHeight>600)
+  await p.locator('.viewer .image').evaluate(el=>el.scrollTo(60,120))
+  await source.evaluate(el=>{el.click();el.click()})
+  await wait('button.read')
+  assert.deepEqual(await requests(),[42])
+  assert.equal(await p.locator('.viewer').count(),0)
+
+  // A task gallery can sit above the same book's detail. Only the active gallery may resume.
+  await taskPage()
+  const tasks = p.locator('.pushed').last()
+  await tasks.getByRole('button',{name:'画廊',exact:true}).click()
+  await tasks.locator('.grid button').first().click()
+  await source.click()
+  await p.waitForFunction(()=>document.querySelectorAll('button.read').length===2)
+  await back()
+  await wait('.viewer img')
+  assert.equal(await p.locator('.viewer').count(),1)
+  await back()
+  await back()
+  await wait('button.read')
+  await p.evaluate(()=>{localStorage.photos=JSON.stringify(JSON.parse(localStorage.photos).reverse())})
+  await back()
+  await wait('.viewer img')
+  assert.match(await p.locator('.viewer img').getAttribute('src'),/original.jpg$/)
+  assert.match(await p.locator('.viewer').innerText(),/3 \/ 3/)
+  await p.waitForFunction(()=>{
+    const image=document.querySelector('.viewer .image')
+    return image.scrollTop===120 && image.scrollLeft===60
+  })
+  await back()
+  await grid.first().click()
+  await p.evaluate(()=>window.sourceOffline=true)
+  await source.click()
+  await wait('.pushed .retry')
+  await back()
+  await wait('.viewer img')
+  assert.match(await p.locator('.viewer img').getAttribute('src'),/other.jpg$/)
+  await p.evaluate(()=>window.sourceOffline=false)
+  await source.click()
+  await wait('button.read')
+  assert.equal((await requests()).at(-1),51)
+  await p.evaluate(()=>{localStorage.photos=JSON.stringify(JSON.parse(localStorage.photos).slice(1))})
+  await back()
+  await p.waitForFunction(()=>document.querySelectorAll('.grid button').length===2)
+  assert.equal(await p.locator('.viewer').count(),0)
+  assert(await p.evaluate(()=>!Object.keys(localStorage).some(k=>/^(reader:|reader-history:|mobile:page:)/.test(k))))
+  console.log('PASS gallery source, narrow viewport, invalid ID, double click, nested task and local return, reordered and deleted images, offline detail, unchanged progress')
 }

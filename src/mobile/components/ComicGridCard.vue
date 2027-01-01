@@ -246,12 +246,12 @@ onBeforeUnmount(() => {
   aspect-ratio: 3 / 4;
   overflow: hidden;
   border-radius: 6px;
-  background: #efefef;
-  color: #bbb;
+  background: var(--m-panel, #efefef);
+  color: var(--m-muted, #bbb);
 }
 
 .comic-card.selected .cover {
-  outline: 2px solid #ff7a00;
+  outline: 2px solid var(--ui-accent, #ff7a00);
   outline-offset: -2px;
 }
 
@@ -277,8 +277,9 @@ onBeforeUnmount(() => {
 }
 
 .check.checked {
-  border-color: #ff7a00;
-  background: #ff7a00;
+  color: var(--ui-on-primary, #fff);
+  border-color: var(--ui-accent, #ff7a00);
+  background: var(--ui-primary, #ff7a00);
 }
 
 .title {
@@ -296,7 +297,7 @@ onBeforeUnmount(() => {
 .author {
   height: 1.2em;
   overflow: hidden;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
   line-height: 1.2;
   white-space: nowrap;

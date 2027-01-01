@@ -115,9 +115,9 @@ function selectLine(mode: ApiDomainMode) {
   z-index: 30;
   width: min(268px, 78vw);
   padding: 8px;
-  border: 1px solid #eee;
+  border: 1px solid var(--m-line, #eee);
   border-radius: 12px;
-  background: #fff;
+  background: var(--m-page, #fff);
   box-shadow: 0 8px 22px rgb(0 0 0 / 12%);
 }
 
@@ -129,17 +129,17 @@ function selectLine(mode: ApiDomainMode) {
 }
 
 .line-title {
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 
 .line-probe {
   margin-left: auto;
   padding: 4px 10px;
-  border: 1px solid #ffd6b0;
+  border: 1px solid var(--m-line, #ffd6b0);
   border-radius: 999px;
-  background: #fff7f0;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff7f0));
+  color: var(--m-accent, #d96200);
   font-size: 11px;
 }
 
@@ -155,8 +155,8 @@ function selectLine(mode: ApiDomainMode) {
   height: 24px;
   border: none;
   border-radius: 50%;
-  background: #f3f3f3;
-  color: #666;
+  background: var(--m-panel, #f3f3f3);
+  color: var(--m-muted, #666);
 }
 
 .line-list {
@@ -177,18 +177,18 @@ function selectLine(mode: ApiDomainMode) {
   border: none;
   border-radius: 8px;
   background: none;
-  color: #333;
+  color: var(--m-ink, #333);
   font-size: 12px;
   text-align: left;
 }
 
 .line-row:active {
-  background: #fafafa;
+  background: var(--m-panel, #fafafa);
 }
 
 .line-row.active {
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
   font-weight: 600;
 }
 
@@ -202,7 +202,7 @@ function selectLine(mode: ApiDomainMode) {
 }
 
 .line-latency {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -210,15 +210,15 @@ function selectLine(mode: ApiDomainMode) {
 .line-badge {
   padding: 1px 6px;
   border-radius: 999px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 10px;
   font-weight: 600;
 }
 
 .line-hint {
   margin: 6px 2px 2px;
-  color: #aaa;
+  color: var(--m-muted, #aaa);
   font-size: 11px;
   line-height: 1.4;
 }

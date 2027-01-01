@@ -220,7 +220,7 @@ async function changePage(next: number) {
   gap: 12px;
   padding: 14px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .cover {
@@ -232,8 +232,8 @@ async function changePage(next: number) {
   height: 120px;
   overflow: hidden;
   border-radius: 8px;
-  background: #f4f4f4;
-  color: #bbb;
+  background: var(--m-panel, #f4f4f4);
+  color: var(--m-muted, #bbb);
 }
 
 .cover img {
@@ -261,7 +261,7 @@ async function changePage(next: number) {
 
 .author {
   margin: 0;
-  color: #888;
+  color: var(--m-muted, #888);
   font-size: 12px;
 }
 
@@ -273,13 +273,13 @@ async function changePage(next: number) {
 }
 
 .status.ended {
-  background: #e8f7ee;
-  color: #18a058;
+  background: var(--m-panel, #e8f7ee);
+  color: var(--m-success, #18a058);
 }
 
 .status.ongoing {
-  background: #e8f0ff;
-  color: #2e73fc;
+  background: var(--m-panel, #e8f0ff);
+  color: var(--m-info, #2e73fc);
 }
 
 .tags {
@@ -291,16 +291,16 @@ async function changePage(next: number) {
 }
 
 .tags-label {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
 .tag {
   padding: 3px 10px;
-  border: 1px solid #ffe0c7;
+  border: 1px solid var(--m-line, #ffe0c7);
   border-radius: 999px;
-  background: #fff7f0;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff7f0));
+  color: var(--m-accent, #d96200);
   font-size: 12px;
 }
 
@@ -308,8 +308,8 @@ async function changePage(next: number) {
   margin: 0;
   padding: 12px;
   border-radius: 12px;
-  background: #fff;
-  color: #555;
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #555);
   font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -324,8 +324,8 @@ async function changePage(next: number) {
   padding: 9px 16px;
   border: none;
   border-radius: 999px;
-  background: #ff7a00;
-  color: #fff;
+  background: var(--ui-primary, #ff7a00);
+  color: var(--ui-on-primary, #fff);
   font-size: 13px;
 }
 
@@ -339,21 +339,21 @@ async function changePage(next: number) {
   gap: 4px;
   min-height: 44px;
   padding: 0 10px;
-  border: 1px solid #eee;
+  border: 1px solid var(--m-line, #eee);
   border-radius: 999px;
-  background: #fff;
-  color: #555;
+  background: var(--m-page, #fff);
+  color: var(--m-muted, #555);
   font-size: 12px;
 }
 
 .action:active {
-  background: #f7f7f7;
+  background: var(--m-panel, #f7f7f7);
 }
 
 .chapters {
   padding: 14px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--m-page, #fff);
 }
 
 .chapters-head {
@@ -369,14 +369,14 @@ async function changePage(next: number) {
 }
 
 .chapters-count {
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 12px;
 }
 
 .empty {
   margin: 0;
   padding: 16px 0;
-  color: #999;
+  color: var(--m-muted, #999);
   font-size: 13px;
   text-align: center;
 }
@@ -393,20 +393,20 @@ async function changePage(next: number) {
   width: 100%;
   padding: 10px 2px;
   border: none;
-  border-bottom: 1px solid #f4f4f4;
+  border-bottom: 1px solid var(--m-line, #f4f4f4);
   background: none;
   color: inherit;
   text-align: left;
 }
 
 .chapter:active {
-  background: #fafafa;
+  background: var(--m-panel, #fafafa);
 }
 
 .chapter-index {
   flex: 0 0 auto;
   width: 30px;
-  color: #bbb;
+  color: var(--m-muted, #bbb);
   font-size: 11px;
   text-align: right;
 }
@@ -423,14 +423,14 @@ async function changePage(next: number) {
   flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #fff2e6;
-  color: #d96200;
+  background: var(--ui-tint, var(--m-panel, #fff2e6));
+  color: var(--m-accent, #d96200);
   font-size: 10px;
 }
 
 .chapter-time {
   flex: 0 0 auto;
-  color: #bbb;
+  color: var(--m-muted, #bbb);
   font-size: 11px;
 }
 </style>

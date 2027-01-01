@@ -1,4 +1,7 @@
 <script lang="ts">
+import AdvancedSearch from '../search/AdvancedSearch.vue'
+import { planSearch } from '../search/advanced'
+import { library } from '../search/tagLibrary'
 import type { MultiScanState } from '../search/multiKeyword.ts'
 
 /// 多关键词扫描缓存：key = 关键词组 + 排序 + 年月，切页签、换分组回来都不重扫
@@ -81,6 +84,15 @@ const sortOptions = computed<SelectProps['options']>(() => [
 ])
 
 const searchInput = ref<string>('')
+const advancedOpen = ref(false)
+const ignored = ref(false)
+const advancedRun = ref(false)
+function runAdvanced(raw:string, skip:boolean) {
+  advancedOpen.value=false
+  searchInput.value=raw
+  void search(raw,1,sortSelected.value,skip,true)
+}
+watch(searchInput,()=>{ignored.value=false; advancedRun.value=false},{flush:'sync'})
 const wholeTitle = ref(false)
 watch(searchInput,()=>{wholeTitle.value=false},{flush:'sync'})
 function applyTitle(title:string, submit:boolean) {
@@ -160,8 +172,7 @@ const history = ref<string[]>([])
 
 // 本地标签云：只跟后端要「标签 + 次数」，不再为了标签云把整库漫画都拉下来
 // （以前进搜索页会触发一次全库扫描 + 全量反序列化）
-// 下载目录和导出目录共用同一份，切换来源时不变；收藏的作者是另一组，由 localTags 一起给出
-const { tags: localTags, authors: localAuthors, tagPaging: localTagPaging, loadLocalTags } =
+const { tags: localTags, tagPaging: localTagPaging, loadLocalTags } =
   useLocalTags()
 
 /// 本地标签云分页：初始 30 个，每次「展开更多」+50，收起回 30；官方标签区仍是整块展开/收起
@@ -398,8 +409,13 @@ function onHistorySelect(key: string) {
   void search(key, 1, sortSelected.value)
 }
 
-async function search(keyword: string, page: number, sort: SearchSort) {
+async function search(keyword: string, page: number, sort: SearchSort, skip=false, visual=false) {
   const trimmed = keyword.trim()
+  const plan = planSearch(trimmed,library.value.blocked,skip)
+  if (trimmed && plan.error) {
+    message.warning(plan.error)
+    return
+  }
   // 关键词搜索和分类浏览互斥
   browsingCategorySlug.value = null
   browsingCategoryName.value = ''
@@ -419,17 +435,19 @@ async function search(keyword: string, page: number, sort: SearchSort) {
     return
   }
 
+  ignored.value=skip
+  advancedRun.value=visual
   // 真正发起搜索：两块标签都收起
   setTagsExpanded(false)
   multiState.value = undefined
 
   // 只有开了多标签开关、且切出 2 个以上关键词才走本地严格 AND；否则一律官方路径（多关键词官方按 OR）
   const keywords = splitKeywords(trimmed)
-  if (!wholeTitle.value && multiTagSearchEnabled.value && keywords.length > 1 && !keywords.some(isOperatorToken)) {
+  if (!visual && !wholeTitle.value && multiTagSearchEnabled.value && keywords.length > 1 && !keywords.some(isOperatorToken)) {
     if (page === 1) {
       pushHistory(trimmed)
     }
-    await searchMultiAnd(keywords, sort)
+    await searchMultiAnd(keywords, sort, plan.query.slice(trimmed.length))
     return
   }
 
@@ -440,7 +458,7 @@ async function search(keyword: string, page: number, sort: SearchSort) {
   }
 
   const result = await commands.search(
-    trimmed,
+    plan.query,
     page,
     sort,
     yearSelected.value === 0 ? null : yearSelected.value,
@@ -458,6 +476,7 @@ async function search(keyword: string, page: number, sort: SearchSort) {
   if ('SearchResult' in searchResultVariant) {
     const respData = searchResultVariant.SearchResult
     if (respData.content.length === 0) {
+      store.searchResult = undefined
       message.warning(t('search.nothingFound'))
       searching.value = false
       return
@@ -515,8 +534,10 @@ function showMultiState(state: MultiScanState) {
 /// 2. 选 total 最小的当主检索词（要扫的结果集最短）
 /// 3. 按页扫主检索词：标题/作者/分类能全命中的直接收下，
 ///    其余逐本拉详情核对标签（官方搜索条目里没有标签），命中满一批就先渲染
-async function searchMultiAnd(keywords: string[], sort: SearchSort) {
-  const key = multiCacheKey(keywords, sort)
+async function searchMultiAnd(keywords: string[], sort: SearchSort, exclusions: string) {
+  // Only the server probes carry exclusions. Keep local AND matching positive.
+  const probesFor = keywords.map(word => word + exclusions)
+  const key = JSON.stringify([multiCacheKey(keywords, sort),exclusions])
   const cached = multiScanCache.get(key)
   // 这一组关键词 + 排序已经扫过：直接显示缓存，不重扫
   if (cached !== undefined) {
@@ -530,7 +551,7 @@ async function searchMultiAnd(keywords: string[], sort: SearchSort) {
   try {
     const year = yearSelected.value === 0 ? null : yearSelected.value
     const month = monthSelected.value === 0 ? null : monthSelected.value
-    const probes = await Promise.all(keywords.map((keyword) => commands.search(keyword, 1, sort, year, month)))
+    const probes = await Promise.all(probesFor.map((keyword) => commands.search(keyword, 1, sort, year, month)))
 
     const totals: number[] = []
     for (const probe of probes) {
@@ -544,7 +565,7 @@ async function searchMultiAnd(keywords: string[], sort: SearchSort) {
 
     const primaryIndex = pickPrimaryIndex(totals)
     const state = reactive(
-      createMultiScanState(keywords, keywords[primaryIndex], totals[primaryIndex]),
+      createMultiScanState(keywords, probesFor[primaryIndex], totals[primaryIndex]),
     ) as MultiScanState
     multiScanCache.set(key, state)
     // 先挂上去：state.hits 是同一个响应式数组，边扫边出时列表和进度都实时长
@@ -681,7 +702,7 @@ function loadPage(page: number) {
     return
   }
 
-  void search(searchInput.value.trim(), page, sortSelected.value)
+  void search(searchInput.value.trim(), page, sortSelected.value, ignored.value, advancedRun.value)
 }
 
 /// 当前搜索词里的所有词（空格分隔），用来高亮已经加进搜索词的标签
@@ -732,15 +753,17 @@ function onTagClick(tag: string) {
 
 function onYearChange(value: number) {
   yearSelected.value = value
-  void search(searchInput.value.trim(), 1, sortSelected.value)
+  void search(searchInput.value.trim(), 1, sortSelected.value, ignored.value, advancedRun.value)
 }
 
 function onMonthChange(value: number) {
   monthSelected.value = value
-  void search(searchInput.value.trim(), 1, sortSelected.value)
+  void search(searchInput.value.trim(), 1, sortSelected.value, ignored.value, advancedRun.value)
 }
 
 function resetFilters() {
+  ignored.value=false
+  advancedRun.value=false
   tagOperator.value = ''
   manualTag.value = ''
   categorySelected.value = null
@@ -791,7 +814,7 @@ function resetFilters() {
         :options="sortOptions"
         :show-checkmark="false"
         size="small"
-        @update-value="search(searchInput.trim(), 1, $event)" />
+        @update-value="search(searchInput.trim(), 1, $event, ignored, advancedRun)" />
       <!-- 和多标签搜索开关同款：无色图标按钮，有屏蔽词时才亮成橙色 -->
       <n-button
         size="small"
@@ -860,7 +883,13 @@ function resetFilters() {
       <n-button size="small" @click="resetFilters">{{ t('search.resetFilters') }}</n-button>
     </div>
 
+    <n-modal v-model:show="advancedOpen" preset="card" :title="t('advanced.title')" style="width:min(92vw,720px)">
+      <AdvancedSearch v-if="advancedOpen" :initial="searchInput" :ignored="ignored" @run="runAdvanced"/>
+    </n-modal>
     <div class="browse-tags flex items-center gap-2 flex-wrap px-2">
+      <n-button size="small" :disabled="searching" :type="library.blocked.length || advancedRun ? 'primary' : 'default'" @click="advancedOpen=true">
+        {{ t('advanced.title') }}{{ ignored ? t('advanced.skip') : library.blocked.length ? t('advanced.hidden')+library.blocked.length : '' }}
+      </n-button>
       <n-button size="tiny" :type="tagOperator === '+' ? 'success' : 'default'"
         :aria-pressed="tagOperator === '+'" @click="toggleOperator('+')">{{ t('search.includeTags') }}</n-button>
       <n-button size="tiny" :type="tagOperator === '-' ? 'error' : 'default'"
@@ -875,7 +904,7 @@ function resetFilters() {
       </template>
       <span v-else-if="useOfficialSyntax" class="text-xs opacity-75">{{ t('search.officialSyntax') }}</span>
     </div>
-    <div v-if="categoryResp?.blocks?.length || accountTags.length || localTags.length || localAuthors.length"
+    <div v-if="categoryResp?.blocks?.length || accountTags.length || localTags.length"
       class="flex flex-col gap-1 box-border px-2 min-h-0 overflow-y-auto max-h-45%">
       <div
         class="flex items-center gap-1 text-xs text-gray-500 cursor-pointer select-none"
@@ -909,21 +938,6 @@ function resetFilters() {
           </div>
         </div>
 
-        <!-- 收藏的作者：单独一组（不是标签），点一下同样是把关键词填进搜索框 -->
-        <div v-if="localAuthors.length > 0" class="flex items-start gap-1">
-          <span class="text-xs text-gray-400 shrink-0 w-18 text-right pt-0.5">{{ t('author.favoriteGroup') }}</span>
-          <div class="flex flex-wrap items-center gap-1">
-            <n-button
-              v-for="author in localAuthors"
-              :key="`author-${author.name}`"
-              size="tiny"
-              secondary
-              :type="tagType(author.name)"
-              @click="onTagClick(author.name)">
-              {{ author.name }}
-            </n-button>
-          </div>
-        </div>
 
         <!-- 本地标签云：来自已下载 / 已导出漫画的元数据，样式和官方标签一致，点一下就是按这个标签搜索
              默认只显示前 30 个，点「展开更多」每次再多 50 个；搜索 / 分类浏览时整块收起回 30 -->

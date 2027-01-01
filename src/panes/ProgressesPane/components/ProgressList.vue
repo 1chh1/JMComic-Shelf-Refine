@@ -513,7 +513,7 @@ const ExportProgressCard = defineComponent({
 }
 
 .progresses-selection-container .selected {
-  @apply bg-[rgb(204,232,255)];
+  background-color: var(--ui-tint, rgb(204,232,255));
 }
 
 :global(.selection-area) {
