@@ -18,6 +18,6 @@ function isHanman(item: Evidence) {
 
 // Apply before merging recommendation sources. Weekly picks and explicit category browsing stay intact.
 export function filterRanking<T extends Evidence>(items: T[], order: string, enabled: boolean, category = '0') {
-  if (!enabled || category === 'hanman' || !['mv_t', 'mv_w', 'mv_m'].includes(order)) return items
+  if (!enabled || category === 'hanman' || !['mr', 'mv_t', 'mv_w', 'mv_m'].includes(order)) return items
   return items.filter(item => !isHanman(item))
 }

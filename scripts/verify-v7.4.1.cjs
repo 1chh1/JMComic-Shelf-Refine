@@ -264,6 +264,8 @@ const { chromium } = require('playwright-core'),
                 await new Promise((resolve) => setTimeout(resolve, 120))
                 return { outcome, hidden: false, cover: true }
               }
+              case 'get_comments':
+                return { total: 1, list: [{ CID: '17', nickname: '读者', content: '桌面评论样本' }] }
               case 'get_ranking':
                 if (mode === 'shell') return { total: 54, content: Array.from({ length: 54 }, (_, i) => example(90 + i)) }
                 if (mode.startsWith('single-menu')) return { total: 4, content: [52, 53, 54, 55].map(example) }
@@ -1518,13 +1520,25 @@ const { chromium } = require('playwright-core'),
         assert.equal(await p.locator('.favorite-card-select[aria-checked="true"]').count(), 1)
         assert.equal(await seen('sync_overview_comic'), 0)
         await tab('排行榜')
+        await p.getByText('最近更新', { exact: true }).filter({ visible: true }).first().click()
+        await p.waitForFunction(() => calls.some(([cmd,a]) => cmd === 'get_ranking' && a.order === 'mr' && a.page === 1 && a.category === '0'))
         await img(52).click()
         await p.locator('[data-action=back]').click()
         await img(53).click()
         await p.waitForTimeout(1050)
         assert(await p.locator('.detail-drawer').filter({hasText: '单本示例53'}).count() >= 1)
         assert.equal(await seen('get_comic'), 2)
-        assert(await p.getByRole('button', { name: '评论', exact: true }).first().isVisible())
+        // Close the earlier simulated write-failure notice before testing the bottom-right reply button.
+        const notice = p.locator('.n-notification__close:visible').last()
+        if (await notice.isVisible()) await notice.click()
+        await p.getByRole('button', { name: '评论', exact: true }).first().click()
+        const comments = p.locator('.n-drawer:visible')
+        await comments.getByText('桌面评论样本').click()
+        await comments.getByText('回复 读者', { exact: true }).waitFor()
+        await comments.locator('textarea:visible').first().waitFor()
+        await comments.locator('[title="取消回复"]').click()
+        await comments.getByText('回复 读者', { exact: true }).waitFor({ state: 'hidden' })
+        assert.equal(await seen('send_comment'), 0)
         console.log('PASS', mode, 'three colors, both directions, cross-account, failed write, selection, old detail discarded')
       } else if (mode === 'single-cross') {
         await nav('排行榜')

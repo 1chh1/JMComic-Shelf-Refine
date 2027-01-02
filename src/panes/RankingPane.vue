@@ -18,6 +18,7 @@ const currentView = ref<'ranking' | 'weekly'>('ranking')
 
 /// 官方排行榜：总榜 / 月榜 / 周榜 / 日榜
 const rankingOrders = [
+  { value: 'mr', label: t('ranking.recent') },
   { value: 'mv', label: t('ranking.total') },
   { value: 'mv_m', label: t('ranking.month') },
   { value: 'mv_w', label: t('ranking.week') },

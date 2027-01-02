@@ -22,11 +22,18 @@ defineProps<{active:boolean}>()
 const emit=defineEmits<{navigate:[screen:MobileScreen,target?:ScreenTarget];login:[]}>()
 const store=useStore(),{t}=useI18n(),{scrollToTop}=useScreenScroll()
 // 展示顺序独立于推荐池和接口使用的榜单编号。
-const ranks=['日榜','周榜','月榜','每周必看']
+// 保留推荐池使用的原编号，最近更新单独请求，不进入推荐池。
+const ranks = [
+ {id:3,label:'ranking.tabWeekly'},
+ {id:4,label:'ranking.recent'},
+ {id:0,label:'ranking.day'},
+ {id:1,label:'ranking.week'},
+ {id:2,label:'ranking.month'},
+]
 const tab=ref(0),rank=ref(3),page=ref(1),day=ref(todayWeekday()),kind=ref('all')
 const info=ref<GetWeeklyInfoRespData>(),topic=ref(''),period=ref('')
 const pools=ref<Record<number,Item[]>>({}),result=ref<Batch>(),loading=ref(false),error=ref(''),batch=ref(0)
-const orders=['mv_t','mv_w','mv_m']
+const orders:Record<number,string>={0:'mv_t',1:'mv_w',2:'mv_m',4:'mr'}
 const latest=computed(()=>listLocalHistory()[0])
 let seq=0
 const following=ref(false)
@@ -123,7 +130,7 @@ async function load(p=1,force=false){
    data={items:r.data.list,pages:Math.max(1,Math.ceil(r.data.total/40))}
   }else{
    data=key===3?await weekly(run,p):await ranking(key,p)
-   if(run===seq&&p===1)pools.value[key]=data.items
+   if(run===seq&&p===1&&key!==4)pools.value[key]=data.items
   }
   if(run===seq)result.value=data
  }catch{if(run===seq)error.value='加载失败，请重试或切换右上角线路'}
@@ -163,7 +170,7 @@ onMounted(()=>void load())
 <div class="ref-title"><h2>今日推荐</h2><button v-if="suggested.length>12" @click="next">换一批 ↻</button></div>
 </template>
 <template v-if="tab===1">
-<div class="ref-chips"><button v-for="n in [3,0,1,2]" :key="n" :class="{active:rank===n}" @click="rank=n;load()">{{ranks[n]}}</button></div>
+<div class="ref-chips rank-options"><button v-for="item in ranks" :key="item.id" :class="{active:rank===item.id}" @click="rank=item.id;load()">{{t(item.label)}}</button></div>
 <div v-if="rank===3&&info" class="ref-pair"><select v-model="topic" class="ref-field" @change="load()"><option v-for="c in info.categories" :key="c.id" :value="c.id">{{c.title}}</option></select><select v-model="period" class="ref-field" @change="load()"><option v-for="v in info.type" :key="v.id" :value="v.id">{{v.title}}</option></select></div>
 </template>
 <template v-if="tab===2">

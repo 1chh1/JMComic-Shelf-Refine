@@ -16,6 +16,7 @@ useOverlayLayer(showing)
 
 <template>
   <CommentDrawer
+    read-only
     v-model:showing="showing"
     :target="props.target"
     :chapters="props.chapters"

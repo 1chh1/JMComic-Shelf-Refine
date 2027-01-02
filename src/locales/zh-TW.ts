@@ -977,7 +977,8 @@ export default {
     pdfMergeCompleted: 'PDF合併完成',
   },
   ranking: {
-    hideHanman: '日榜、周榜、月榜隱藏韓漫',
+    recent: '最近更新',
+    hideHanman: '最近更新、日榜、周榜、月榜隱藏韓漫',
     hiddenHanman: '本頁已隱藏 {count} 部韓漫',
     filteredPage: '本頁作品已全部隱藏，可在「我的」中關閉篩選',
     total: '總榜',

@@ -35,9 +35,15 @@ enum CommentTarget {
 
 impl CommentTarget {
     /// 拼官方接口的查询参数（page 是官方那套每页 10 条的页码）
-    fn to_query(self, api_page: i64) -> serde_json::Value {
+    fn to_query(self, api_page: i64, language: crate::config::Language) -> serde_json::Value {
         let mut query = serde_json::Map::new();
         query.insert("page".to_string(), serde_json::Value::from(api_page));
+        // /forum 使用 cn 和 tw，直接传 zh-CN 会得到繁体。
+        let lang = match language {
+            crate::config::Language::ZhCn => "cn",
+            crate::config::Language::ZhTw => "tw",
+        };
+        query.insert("lang".to_string(), serde_json::Value::from(lang));
         let mode = match self {
             CommentTarget::Novel(_) => "novel",
             CommentTarget::All | CommentTarget::Comic(_) | CommentTarget::User(_) => "all",
@@ -1181,12 +1187,13 @@ impl JmClient {
         const API_PAGE_SIZE: i64 = 10;
         const PAGES_PER_REQUEST: i64 = COMMENT_PAGE_SIZE / API_PAGE_SIZE;
 
+        let language = self.app.get_config().read().language;
         let first_api_page = (page.max(1) - 1) * PAGES_PER_REQUEST + 1;
 
         let (first, second, third) = tokio::join!(
-            self.fetch_comment_api_page(target, first_api_page),
-            self.fetch_comment_api_page(target, first_api_page + 1),
-            self.fetch_comment_api_page(target, first_api_page + 2),
+            self.fetch_comment_api_page(target, first_api_page, language),
+            self.fetch_comment_api_page(target, first_api_page + 1, language),
+            self.fetch_comment_api_page(target, first_api_page + 2, language),
         );
 
         // 第一页必须成功（total 也取自它）
@@ -1221,12 +1228,13 @@ impl JmClient {
         &self,
         target: CommentTarget,
         api_page: i64,
+        language: crate::config::Language,
     ) -> eyre::Result<CommentPage> {
         let mut comment_page: CommentPage = self
             .request_decrypted(
                 reqwest::Method::GET,
                 ApiPath::GetComments,
-                Some(target.to_query(api_page)),
+                Some(target.to_query(api_page, language)),
                 None,
                 "获取评论失败",
                 "将解密后的数据解析为CommentPage",
@@ -1948,6 +1956,19 @@ mod retry_tests {
 mod comment_tests {
     use super::*;
 
+    #[test]
+    fn forum_language_preserves_target_and_pagination() {
+        use crate::config::Language;
+        for (language, lang) in [(Language::ZhCn, "cn"), (Language::ZhTw, "tw")] {
+            assert_eq!(CommentTarget::Novel(94).to_query(3, language),
+                json!({"mode":"novel", "nid":94, "page":3, "lang":lang}));
+            assert_eq!(CommentTarget::All.to_query(1, language),
+                json!({"mode":"all", "page":1, "lang":lang}));
+            assert_eq!(CommentTarget::User(123).to_query(2, language),
+                json!({"mode":"all", "uid":123, "page":2, "lang":lang}));
+        }
+    }
+
     /// 官方没有章节参数：章节 id 必须落到 aid 上，且 chapter_id 优先于 aid
     #[test]
     fn chapter_comment_uses_chapter_id_as_aid() {
@@ -1961,7 +1982,8 @@ mod comment_tests {
         ));
         assert!(matches!(comment_target(None, None), CommentTarget::All));
 
-        let query = CommentTarget::Comic(1044832).to_query(2);
+        let query = CommentTarget::Comic(1044832).to_query(2, crate::config::Language::ZhCn);
+        assert_eq!(query["lang"], "cn");
         assert_eq!(query["mode"], "all");
         assert_eq!(query["aid"], 1044832);
         assert_eq!(query["page"], 2);

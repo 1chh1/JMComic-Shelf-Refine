@@ -12,7 +12,6 @@ const store = useStore()
 const following = useAuthorFollowing()
 const message = useMessage()
 const showing = ref(false)
-const remove = ref('')
 const saving = ref(false)
 const choices = computed(() => following.choices(props.author))
 const count = computed(() => choices.value.filter(a => a.following).length)
@@ -22,18 +21,14 @@ const label = computed(() => {
   if (choices.value.length > 1 && count.value) return t('following.multi', {n:count.value, all:choices.value.length})
   return t(count.value ? 'following.followed' : 'following.follow')
 })
-watch(() => store.userProfile?.uid, () => { showing.value = false; remove.value = '' })
+watch(() => store.userProfile?.uid, () => { showing.value = false })
 function open() {
   if (!following.ready) return following.refresh()
-  remove.value = ''
   if (choices.value.length === 1) return choose(choices.value[0].name)
   showing.value = true
 }
 function choose(name:string) {
-  if (following.isFollowing(name)) {
-    remove.value = name
-    showing.value = true
-  } else void save(name, true)
+  void save(name, !following.isFollowing(name))
 }
 async function save(name:string, desired:boolean) {
   const uid = store.userProfile?.uid
@@ -56,15 +51,8 @@ async function save(name:string, desired:boolean) {
     <PhCheck v-if="count"/><PhPlus v-else/>{{label}}<PhCaretDown v-if="choices.length > 1"/>
   </button>
   <MobileSheet v-model:showing="showing" :busy="saving"
-    :title="t(remove ? 'following.unfollow' : 'following.follow')">
-    <template v-if="remove">
-      <p class="confirm-text">{{ t('following.ask',{name:remove}) }}</p>
-      <div class="confirm-buttons">
-        <button type="button" :disabled="saving" @click="showing=false">{{t('authorTransfer.cancel')}}</button>
-        <button type="button" :disabled="saving" @click="save(remove,false)">{{t('following.unfollow')}}</button>
-      </div>
-    </template>
-    <button v-for="a in remove ? [] : choices" :key="a.name" type="button" class="author-choice"
+    :title="t('following.follow')">
+    <button v-for="a in choices" :key="a.name" type="button" class="author-choice"
       :disabled="saving" @click="choose(a.name)">
       <span>{{a.name}}</span><strong>{{t(a.following?'following.followed':'following.follow')}}</strong>
     </button>
@@ -75,11 +63,7 @@ async function save(name:string, desired:boolean) {
 button.mobile-follow { display:inline-flex; flex:none; align-items:center; align-self:flex-start; justify-content:center; gap:4px; border:0; border-radius:20px; min-height:36px; padding:5px 11px; font-size:13px; white-space:nowrap; color:var(--m-accent, #b24918); background:var(--ui-tint, var(--m-panel, #fff3eb)); font-weight:600 }
 button.mobile-follow.on { background:var(--m-panel, #f5f6f8); color:var(--m-muted, #616977) }
 button:disabled { opacity:.58 }
-.author-choice,.confirm-buttons button { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; border:0; background:var(--m-panel, #f5f6f8); border-radius:12px; min-height:48px; padding:10px 14px; color:var(--m-ink, #20232b); flex:none }
-.author-choice span,.confirm-text { overflow-wrap:anywhere; min-width:0 }
+.author-choice { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; border:0; background:var(--m-panel, #f5f6f8); border-radius:12px; min-height:48px; padding:10px 14px; color:var(--m-ink, #20232b); flex:none }
+.author-choice span { overflow-wrap:anywhere; min-width:0 }
 .author-choice strong { flex:none; color:var(--m-accent, #b24918); font-size:13px }
-.confirm-text { margin:4px 0 10px; line-height:1.65 }
-.confirm-buttons { display:flex; gap:10px }
-.confirm-buttons button { flex:1; justify-content:center }
-.confirm-buttons button:last-child { color:var(--m-accent, #b24918); background:var(--ui-tint, var(--m-panel, #fff3eb)) }
 </style>

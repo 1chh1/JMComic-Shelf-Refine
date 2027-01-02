@@ -18,6 +18,7 @@ import { filterComments, useCommentKeywords } from '../commentBlock.ts'
 /// 漫画多章时，chapters 给出可切换的章节，默认看当前所在那一话（官方评论按章节归档）。
 const props = defineProps<{
   target: CommentTarget
+  readOnly?: boolean
   chapters?: CommentChapterOption[]
   chapterIndex?: number
 }>()
@@ -25,10 +26,7 @@ const showing = defineModel<boolean>('showing', { required: true })
 
 const { t } = useI18n()
 const message = useMessage()
-/// 移动端输入框放抽屉顶部；桌面端仍在底部（移动抽屉复用同一个组件）
-const isMobilePlatform = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
-const showMobileComposer = computed(() => props.target.kind === 'comic' && isMobilePlatform)
-const showDesktopComposer = computed(() => props.target.kind === 'comic' && !isMobilePlatform)
+const showDesktopComposer = computed(() => props.target.kind === 'comic' && !props.readOnly)
 
 /// 抽屉的页码是组件内的：每次打开都从第一页重新开始
 const page = ref<number>(1)
@@ -82,7 +80,7 @@ function resetChapter() {
 }
 
 function pickReply(comment: Comment) {
-  replyTo.value = comment
+  if (!props.readOnly) replyTo.value = comment
 }
 
 function cancelReply() {
@@ -91,7 +89,7 @@ function cancelReply() {
 
 async function sendComment() {
   const content = draft.value.trim()
-  if (content === '' || sending.value) {
+  if (!showDesktopComposer.value || content === '' || sending.value) {
     return
   }
   sending.value = true
@@ -159,33 +157,6 @@ watch(
         </div>
       </template>
 
-      <!-- 输入框固定在抽屉顶部：回复条在它上面，列表从下面开始滚动 -->
-      <div v-if="showMobileComposer" class="flex flex-col gap-2 pb-2 border-b border-gray-1">
-        <div v-if="replyTo !== undefined" class="flex items-center gap-2 text-xs text-gray-500">
-          <span class="min-w-0 truncate">{{ t('comments.replyTo', { name: userNameOf(replyTo) }) }}</span>
-          <n-button class="ml-auto" size="tiny" quaternary :title="t('comments.cancelReply')" @click="cancelReply">
-            ×
-          </n-button>
-        </div>
-        <div class="flex items-end gap-2">
-          <n-input
-            ref="inputRef"
-            v-model:value="draft"
-            class="flex-1"
-            type="textarea"
-            size="small"
-            :autosize="{ minRows: 1, maxRows: 3 }"
-            @keydown.enter.exact.prevent="sendComment" />
-          <n-button
-            type="primary"
-            size="small"
-            :loading="sending"
-            :disabled="draft.trim() === ''"
-            @click="sendComment">
-            {{ t('comments.send') }}
-          </n-button>
-        </div>
-      </div>
       <div v-if="loading" class="flex flex-col items-center gap-3 py-12 text-orange">
         <loading-spinner :size="14" />
         <span class="text-sm text-gray-500">{{ t('comments.loading') }}</span>
@@ -199,7 +170,7 @@ watch(
         {{ t('commentDrawer.allBlocked') }}
       </div>
 
-      <comment-thread v-else :comments="visibleComments" list-class="flex flex-col" @select="pickReply" />
+      <comment-thread v-else :read-only="readOnly" :comments="visibleComments" list-class="flex flex-col" @select="pickReply" />
 
       <!-- 翻页放在列表末尾，跟随内容滚动 -->
       <div

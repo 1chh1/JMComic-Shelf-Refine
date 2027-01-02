@@ -418,6 +418,7 @@ const displayedComics = computed(() => mode.value === 'ranking'
 const hiddenCount = computed(() => visibleResults.value.length - displayedComics.value.length)
 
 const rankingOrders = computed(() => [
+  { value: 'mr', label: t('ranking.recent') },
   { value: 'mv', label: t('ranking.total') },
   { value: 'mv_m', label: t('ranking.month') },
   { value: 'mv_w', label: t('ranking.week') },

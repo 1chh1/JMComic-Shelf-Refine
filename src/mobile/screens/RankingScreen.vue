@@ -32,6 +32,7 @@ const emit = defineEmits<{ navigate: [screen: MobileScreen, detail?: DetailTarge
 
 /// 榜单顺序与分类照抄桌面 RankingPane，只是把下拉/页签换成横向小胶囊
 const orders = computed(() => [
+  { value: 'mr', label: t('ranking.recent') },
   { value: 'mv', label: t('ranking.total') },
   { value: 'mv_m', label: t('ranking.month') },
   { value: 'mv_w', label: t('ranking.week') },

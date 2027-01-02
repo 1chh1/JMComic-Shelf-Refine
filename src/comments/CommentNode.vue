@@ -6,20 +6,28 @@ import { useI18n } from '../i18n.ts'
 
 /// 一条评论 + 它的回复（递归渲染）：官方 /forum 把回复放在 replys 里，层级由数据决定
 /// 抽屉里最多缩进 5 级，避免异常数据把缩进撑破
-const props = defineProps<{ comment: Comment; depth?: number }>()
+const props = defineProps<{ comment: Comment; depth?: number; readOnly?: boolean }>()
 const emit = defineEmits<{ select: [comment: Comment] }>()
 
 const depth = computed(() => props.depth ?? 0)
 const replies = computed<Comment[]>(() => props.comment.replys ?? [])
+
+function select(event: MouseEvent) {
+  event.stopPropagation()
+  emit('select', props.comment)
+}
 
 const { t } = useI18n()
 </script>
 
 <template>
   <div
-    :class="depth === 0 ? 'border-b border-gray-1 py-2 last:border-b-0' : ''"
-    class="cursor-pointer rounded px-1 transition-colors hover:bg-gray-1"
-    @click.stop="emit('select', comment)">
+    class="rounded px-1"
+    :class="[
+      depth === 0 ? 'border-b border-gray-1 py-2 last:border-b-0' : '',
+      readOnly ? 'comment-read-only' : 'cursor-pointer transition-colors hover:bg-gray-1',
+    ]"
+    v-on="readOnly ? {} : { click: select }">
     <div class="flex items-center gap-2 text-xs text-gray-500">
       <span class="text-gray-6">{{ userNameOf(comment) }}</span>
       <span>{{ comment.addtime }}</span>
@@ -31,7 +39,14 @@ const { t } = useI18n()
     <div
       v-if="replies.length > 0 && depth < 5"
       class="mt-2 flex flex-col gap-2 border-l-2 border-gray-2 pl-8">
-      <comment-node v-for="reply in replies" :key="reply.CID" :comment="reply" :depth="depth + 1" />
+      <comment-node v-for="reply in replies" :key="reply.CID" :comment="reply" :depth="depth + 1" :read-only="readOnly" />
     </div>
   </div>
 </template>
+
+<style scoped>
+.comment-read-only {
+  -webkit-user-select: none;
+  user-select: none;
+}
+</style>

@@ -125,6 +125,8 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
     case 'open_reader_by_id':case 'open_comic_reader':return {title:'旅行日记',chapters:[{token:1,title:'第一话',chapterId:11,online:false,pageCount:3}]}
     case 'get_novel_list':return {total:1,list:[{id:101,name:'小说示例',author:'青川'}]}
     case 'search_novels':return {total:1,list:[{id:102,name:'标签结果',author:'青川'}]}
+    case 'get_comments':case 'get_novel_comments':
+     return {total:31,list:[{CID:String(a.page),nickname:'读者',content:'第'+a.page+'页留言',replys:[{CID:'99',nickname:'作者',content:'嵌套回复'}]}]}
     case 'get_novel_detail':return {id:101,name:'小说示例',tags:['科幻'],series:[{NCID:'901',title:'第一章'}]}
     case 'get_novel_chapter':return {content:'测试正文内容',title:'第一章'}
     default:return []
@@ -375,15 +377,29 @@ const path=require('path'), fs=require('fs'), assert=require('assert/strict')
  if(recovery){await recovery.run({p,assert,wait,click,back});assert.deepEqual(errors,[]);return}
  if(ai){await ai.run({p,assert,wait,click,back,shot});assert.deepEqual(errors,[]);return}
  if(resources){await resources.run({p,assert,wait,click,back,shot});assert.deepEqual(errors,[]);return}
+ async function checkReadOnlyComments(){
+  await p.locator('.pushed').last().getByRole('button',{name:'评论',exact:true}).tap()
+  const drawer=p.locator('.n-drawer:visible')
+  await drawer.getByText('第1页留言').tap()
+  await drawer.getByText('嵌套回复').tap()
+  assert.equal(await drawer.locator('textarea, .cursor-pointer').count(),0)
+  assert.deepEqual(await drawer.locator('.comment-read-only').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).userSelect)),['none','none'])
+  await drawer.getByRole('button',{name:'下一页'}).tap()
+  await drawer.getByText('第2页留言').waitFor()
+  assert(!await p.evaluate(()=>calls.some(([k])=>k==='send_comment')))
+  await back()
+  await drawer.waitFor({state:'hidden'})
+ }
  await shot('a8home')
  await click('换一批 ↻')
  await click('排行榜')
  for(const label of ['日榜','周榜','月榜','每周必看']){await click(label);await wait('.comic-card')}
  await click('连载');await wait('.comic-card')
  await p.locator('.comic-card').first().click();await wait('button.read')
+ await checkReadOnlyComments()
  await p.locator('button.read').first().click();await wait('.reader img')
  await back();await back();await click('小说');await wait('.search-form')
- await p.locator('.slide:not([inert]) .comic-card').first().click();await wait('button.read');await p.locator('button.read').first().click();await wait('.novel-paragraph')
+ await p.locator('.slide:not([inert]) .comic-card').first().click();await wait('button.read');await checkReadOnlyComments();await p.locator('button.read').first().click();await wait('.novel-paragraph')
  await back();await back();await back()
  await p.locator('button[aria-label="搜索"]').first().click()
  await click('以图搜源')
